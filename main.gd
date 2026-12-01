@@ -208,8 +208,9 @@ var ai_bands: Array[Dictionary] = []
 var camera_offset := Vector2.ZERO
 var camera_dragging := false
 var ai_rng := RandomNumberGenerator.new()
-var movement_key := KEY_NONE
+var keyboard_moving := false
 var keyboard_step := Vector2i.ZERO
+var keyboard_origin_tile := Vector2i(-1, -1)
 var hominin_viewport: SubViewport
 var hominin_stage: Node3D
 var hominin_models: Array[Node3D] = []
@@ -361,7 +362,7 @@ func _handle_death(cause: String) -> void:
 		band_share_ready_turn.clear()
 		met_bands.clear()
 		_cancel_active_task(false)
-		movement_key = KEY_NONE
+		_clear_keyboard_movement()
 		player_actor["position"] = kin_pos
 		player_actor["target"] = kin_pos
 		player_actor["route"] = []
@@ -400,7 +401,7 @@ func _end_lineage_by_death(cause: String) -> void:
 	player_actor["health"] = 0
 	player_actor["wounded"] = false
 	_cancel_active_task(false)
-	movement_key = KEY_NONE
+	_clear_keyboard_movement()
 	player_actor["route"] = []
 	for m in player_actor.get("models", []):
 		if is_instance_valid(m):
@@ -1196,7 +1197,7 @@ func _resolve_band_skirmish(band_index: int, initiated_by_player: bool) -> void:
 		var retreat_idx: int = (int(band["goal_index"]) + 2) % band["goals"].size()
 		band["goal_index"] = retreat_idx
 		_route_actor_to(band, band["goals"][retreat_idx])
-	movement_key = KEY_NONE
+	_clear_keyboard_movement()
 	_cancel_active_task(true)
 	if player_str >= enemy_str:
 		clashes_won += 1
@@ -1273,7 +1274,7 @@ func _check_predator_encounters() -> void:
 		animal["stalking"] = false
 		animal["pause"] = 0.0
 		_pick_wildlife_goal(animal)
-		movement_key = KEY_NONE
+		_clear_keyboard_movement()
 		var pred_name: String = animal["species"]
 		if _has_skill("ember_carrying") or carried_ember_seasons > 0:
 			cohesion = mini(100, cohesion + 2)
@@ -2138,7 +2139,7 @@ func _cancel_active_task(refund := true) -> void:
 
 
 func _start_task(kind: String, activity: String, duration: float, extra: Dictionary = {}) -> void:
-	movement_key = KEY_NONE
+	_clear_keyboard_movement()
 	active_task = {
 		"kind": kind,
 		"activity": activity,
@@ -2755,7 +2756,7 @@ func _on_toggle_skills() -> void:
 		return
 	skills_overlay.visible = not skills_overlay.visible
 	if skills_overlay.visible:
-		movement_key = KEY_NONE
+		_clear_keyboard_movement()
 		_refresh_skills_panel()
 
 
@@ -3034,7 +3035,7 @@ func _refresh_ui() -> void:
 
 
 func _start_player_activity(activity: String, duration: float) -> void:
-	movement_key = KEY_NONE
+	_clear_keyboard_movement()
 	player_actor["activity"] = activity
 	player_actor["action_time"] = duration
 	_redraw_dynamic()
@@ -3245,11 +3246,100 @@ func _refresh_season_bar(tile: Vector2i) -> void:
 	speed_button.text = "Speed 2×" if time_scale > 1.5 else "Speed 1×"
 
 
+func _clear_keyboard_movement() -> void:
+	keyboard_moving = false
+	keyboard_step = Vector2i.ZERO
+	keyboard_origin_tile = Vector2i(-1, -1)
+
+
+func _keyboard_step_from_axes(screen_x: int, screen_y: int) -> Vector2i:
+	screen_x = clampi(screen_x, -1, 1)
+	screen_y = clampi(screen_y, -1, 1)
+	if screen_x == 0 and screen_y == 0:
+		return Vector2i.ZERO
+	# Convert screen-space 8-way direction into isometric tile step:
+	# cardinals cross opposite corners ((±1,±1)); diagonals step along adjacent tile edges ((±1,0)/(0,±1)).
+	var tx := screen_x + screen_y
+	var ty := screen_y - screen_x
+	if screen_x != 0 and screen_y != 0:
+		return Vector2i(tx / 2, ty / 2)
+	return Vector2i(tx, ty)
+
+
+func _movement_axes_for_key(keycode: Key) -> Vector2i:
+	match keycode:
+		KEY_W, KEY_UP, KEY_KP_8: return Vector2i(0, -1)
+		KEY_S, KEY_DOWN, KEY_KP_2: return Vector2i(0, 1)
+		KEY_A, KEY_LEFT, KEY_KP_4: return Vector2i(-1, 0)
+		KEY_D, KEY_RIGHT, KEY_KP_6: return Vector2i(1, 0)
+		KEY_KP_7: return Vector2i(-1, -1)
+		KEY_KP_9: return Vector2i(1, -1)
+		KEY_KP_1: return Vector2i(-1, 1)
+		KEY_KP_3: return Vector2i(1, 1)
+		_: return Vector2i.ZERO
+
+
+func _read_keyboard_step(extra_key: Key = KEY_NONE) -> Vector2i:
+	var screen_x := 0
+	var screen_y := 0
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_KP_4) or Input.is_key_pressed(KEY_KP_7) or Input.is_key_pressed(KEY_KP_1):
+		screen_x -= 1
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_KP_6) or Input.is_key_pressed(KEY_KP_9) or Input.is_key_pressed(KEY_KP_3):
+		screen_x += 1
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_KP_8) or Input.is_key_pressed(KEY_KP_7) or Input.is_key_pressed(KEY_KP_9):
+		screen_y -= 1
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_KP_2) or Input.is_key_pressed(KEY_KP_1) or Input.is_key_pressed(KEY_KP_3):
+		screen_y += 1
+	if extra_key != KEY_NONE and not Input.is_key_pressed(extra_key):
+		var extra := _movement_axes_for_key(extra_key)
+		screen_x += extra.x
+		screen_y += extra.y
+	return _keyboard_step_from_axes(screen_x, screen_y)
+
+
+func _any_movement_key_pressed() -> bool:
+	for keycode: Key in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4, KEY_KP_6, KEY_KP_7, KEY_KP_8, KEY_KP_9]:
+		if Input.is_key_pressed(keycode):
+			return true
+	return false
+
+
+func _apply_keyboard_step(step: Vector2i) -> void:
+	if step == Vector2i.ZERO or _run_ended():
+		return
+	keyboard_moving = true
+	keyboard_step = step
+	var position: Vector2 = player_actor["position"]
+	var target: Vector2 = player_actor["target"]
+	# If the player adds a second key moments after starting a step (e.g. W then D),
+	# smoothly redirect onto the diagonal neighbor instead of finishing a full cardinal tile first.
+	if keyboard_origin_tile.x >= 0 and position != target:
+		var origin_center: Vector2 = world.tile_center(keyboard_origin_tile.x, keyboard_origin_tile.y)
+		if position.distance_to(origin_center) <= 18.0:
+			var diag_tile := keyboard_origin_tile + step
+			if world.find_route(origin_center, diag_tile, true)["ok"]:
+				var diag_center: Vector2 = world.tile_center(diag_tile.x, diag_tile.y)
+				if world.land_segment_clear(position, diag_center):
+					if not active_task.is_empty():
+						_cancel_active_task(true)
+					player_actor["target"] = diag_center
+					player_actor["route"] = []
+					player_actor["activity"] = "walking"
+					player_actor["action_time"] = 0.0
+					_refresh_action_label()
+					_redraw_dynamic()
+					return
+	var from_tile: Vector2i = world.tile_from_world(target)
+	if position == target:
+		keyboard_origin_tile = from_tile
+	_set_player_destination(from_tile + step, false, true)
+
+
 func _set_player_destination(tile: Vector2i, announce := true, direct := false) -> void:
 	if _run_ended():
 		return
 	if announce:
-		movement_key = KEY_NONE
+		_clear_keyboard_movement()
 	if not _route_actor_to(player_actor, tile, direct):
 		if announce:
 			var tile_id: int = world.tile_id(tile)
@@ -3268,18 +3358,24 @@ func _set_player_destination(tile: Vector2i, announce := true, direct := false) 
 
 
 func _continue_keyboard_movement(delta: float) -> void:
-	if movement_key == KEY_NONE or _run_ended():
-		movement_key = KEY_NONE
+	if not keyboard_moving or _run_ended():
+		_clear_keyboard_movement()
 		return
-	if not Input.is_key_pressed(movement_key):
-		movement_key = KEY_NONE
+	if not _any_movement_key_pressed():
+		_clear_keyboard_movement()
 		return
+	var step := _read_keyboard_step()
+	if step == Vector2i.ZERO:
+		return
+	keyboard_step = step
 	var position: Vector2 = player_actor["position"]
 	var target: Vector2 = player_actor["target"]
 	var speed := _player_speed()
 	var braking_distance := speed * speed / (2.0 * TRAVEL_ACCELERATION)
 	if player_actor["route"].is_empty() and position.distance_to(target) <= braking_distance + speed * delta:
-		_set_player_destination(world.tile_from_world(target) + keyboard_step, false, true)
+		var from_tile: Vector2i = world.tile_from_world(target)
+		keyboard_origin_tile = from_tile
+		_set_player_destination(from_tile + step, false, true)
 
 
 func _input(event: InputEvent) -> void:
@@ -3363,17 +3459,10 @@ func _input(event: InputEvent) -> void:
 			_on_explore()
 			get_viewport().set_input_as_handled()
 			return
-		var step := Vector2i.ZERO
-		# Pair isometric axes so keyboard input follows screen directions.
-		if event.keycode == KEY_W or event.keycode == KEY_UP: step = Vector2i(-1, -1)
-		elif event.keycode == KEY_S or event.keycode == KEY_DOWN: step = Vector2i(1, 1)
-		elif event.keycode == KEY_A or event.keycode == KEY_LEFT: step = Vector2i(-1, 1)
-		elif event.keycode == KEY_D or event.keycode == KEY_RIGHT: step = Vector2i(1, -1)
-		if step != Vector2i.ZERO:
-			movement_key = event.keycode
-			keyboard_step = step
-			var target: Vector2 = player_actor["target"]
-			_set_player_destination(world.tile_from_world(target) + step, false, true)
+		if _movement_axes_for_key(event.keycode) != Vector2i.ZERO:
+			var step := _read_keyboard_step(event.keycode)
+			if step != Vector2i.ZERO:
+				_apply_keyboard_step(step)
 			get_viewport().set_input_as_handled()
 			return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -3385,6 +3474,6 @@ func _input(event: InputEvent) -> void:
 			if world.land_position(world_point):
 				_set_player_destination(tile)
 			else:
-				movement_key = KEY_NONE
+				_clear_keyboard_movement()
 				_show_toast("Pick a destination on land.")
 			get_viewport().set_input_as_handled()

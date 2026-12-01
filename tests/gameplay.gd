@@ -61,6 +61,33 @@ func _run() -> void:
 	check(actor["target"] == origin and actor["route"].is_empty(), "Blocked queued waypoint activated")
 	world.set_tile_blocked(neighbor, false)
 
+	# 8-way keyboard navigation (cardinals + screen diagonals) and chord redirection.
+	var expected_steps := {
+		Vector2i(0, -1): Vector2i(-1, -1),
+		Vector2i(1, -1): Vector2i(0, -1),
+		Vector2i(1, 0): Vector2i(1, -1),
+		Vector2i(1, 1): Vector2i(1, 0),
+		Vector2i(0, 1): Vector2i(1, 1),
+		Vector2i(-1, 1): Vector2i(0, 1),
+		Vector2i(-1, 0): Vector2i(-1, 1),
+		Vector2i(-1, -1): Vector2i(-1, 0),
+	}
+	for axes: Vector2i in expected_steps:
+		var step: Vector2i = game._keyboard_step_from_axes(axes.x, axes.y)
+		check(step == expected_steps[axes], "Wrong tile step for axes %s: got %s" % [axes, step])
+		var delta_screen: Vector2 = world.tile_center(start.x + step.x, start.y + step.y) - origin
+		check(signi(int(roundf(delta_screen.x))) == axes.x and signi(int(roundf(delta_screen.y))) == axes.y, "Screen direction mismatch for axes %s -> %s" % [axes, delta_screen])
+	# Pressing a second key shortly after starting a step redirects directly onto the diagonal tile.
+	game.player_actor = game._make_actor(start)
+	game.player_actor["is_player"] = true
+	game._clear_keyboard_movement()
+	game._apply_keyboard_step(Vector2i(-1, -1)) # Up (W)
+	game._update_actor(game.player_actor, 0.05, game.PLAYER_SPEED)
+	game._apply_keyboard_step(Vector2i(0, -1)) # Up-Right (W+D)
+	check(world.tile_from_world(game.player_actor["target"]) == start + Vector2i(0, -1), "Diagonal chord did not redirect to NE tile")
+	check(game.player_actor["route"].is_empty(), "Diagonal chord left stale queued route")
+	game._clear_keyboard_movement()
+
 	# Terminal state must prevent clock and task advancement.
 	# Force a lethal raid inside the actual frame, with a clock boundary due.
 	game.player_actor = game._make_actor(start)
