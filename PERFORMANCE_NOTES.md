@@ -42,6 +42,17 @@ Baseline measurements captured in Godot 4.7.2 (`GL Compatibility`) on the `64×4
   - Eliminated massive `CanvasItem` polygon VBO bloat in `map_renderer.gd` by switching thin baked terrain lines and `_draw_leaf_texture` `draw_multiline_colors()` calls from positive-width antialiased lines (`width=0.8..1.2, antialiased=true`) to native 1px lines (`width=-1.0, antialiased=false`), and freeing each chunk's temporary `LayerNode` immediately after its `SubViewport` finishes baking (`RenderingServer.frame_post_draw`).
 - **Measured result**: Static memory after full-map pan + 10 seasons dropped from **`683.2 MB` peak (`678.5 MB` steady) → `~45–63 MB`** (~15× lower CPU RAM, and eliminating hundreds of thousands of retained OpenGL-over-Metal VBO allocations).
 
-### 4. Larger-map scaling (Only needed if world size grows significantly beyond `128×96`)
+### 4. Organic hominin model rebuild & shader LOD (Implemented)
+- **Done**:
+  - Replaced detached ball-joint spheres and cylinder-segment limbs in `hominin_model.gd` with continuous sculpted multi-ring lofts (watertight torso/shoulders/neck, tapered limbs with 2-ring dome caps only on exposed knees/elbows, sculpted palm+finger-cluster hands, and radius-scaled LOD on small facial ellipsoids).
+  - Updated `assets/hominin_fur.gdshader` and `assets/hominin_skin.gdshader` to evaluate noise in local `VERTEX` space (eliminating texture swimming), support vertex-color shading (`COLOR.rgb`) on fur, and use a single 3D `value_noise` + cheap `hash31` grain lookup per fragment instead of two full 3D trilinear noise evaluations.
+- **Measured result**:
+  - Total 3D stage (10 hominins + 7 roaming wildlife) dropped further from `236 instances / 71,418 tris` → **`216 instances / 52,638 tris`** (~3.7× fewer draw calls and ~4.1× fewer triangles than original baseline; hominins `160 instances / 25,120 tris`, wildlife `56 instances / 27,518 tris`).
+  - Single hominin dropped from `18 instances / 4,390 tris` (post-Optimization #2) → **`13–16` instances / `2,262–2,644` tris**:
+    - *Australopithecus afarensis* (Stage 0): `16` instances / `2,448–2,608` tris (avg `2,512` tris in initial scene).
+    - *Paranthropus* (Stage 1, robust): `16` instances / `2,484–2,644` tris.
+    - *Homo* (Stage 2): `13` instances / `2,262–2,422` tris (`14` instances / `2,334–2,494` tris with hide wrap).
+
+### 5. Larger-map scaling (Only needed if world size grows significantly beyond `128×96`)
 - Replace CPU pixel-loop shoreline texture baking in `world_map.gd` with a 2D shoreline fragment shader (0 ms CPU bake, resolution-independent at any zoom).
 - Consider chunked/hierarchical pathfinding if A\* graph exceeds ~15k–20k land nodes.
