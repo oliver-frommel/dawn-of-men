@@ -2,7 +2,7 @@ shader_type spatial;
 
 uniform vec3 skin_tone : source_color = vec3(0.3, 0.19, 0.12);
 uniform float model_opacity : hint_range(0.0, 1.0) = 1.0;
-varying vec3 world_position;
+varying vec3 local_position;
 
 float hash31(vec3 p) {
 	p = fract(p * 0.1031);
@@ -28,7 +28,7 @@ float value_noise(vec3 p) {
 }
 
 void vertex() {
-	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	local_position = VERTEX;
 }
 
 void fragment() {
@@ -36,9 +36,9 @@ void fragment() {
 	if (model_opacity < 1.0 && hash31(vec3(floor(FRAGCOORD.xy), 0.0)) >= model_opacity) {
 		discard;
 	}
-	float mottling = value_noise(world_position * 22.0);
-	float pores = hash31(floor(world_position * 110.0));
-	ALBEDO = skin_tone * COLOR.rgb * (0.90 + mottling * 0.14 + (pores - 0.5) * 0.025);
-	ROUGHNESS = 0.86;
-	SPECULAR = 0.22;
+	float mottling = value_noise(local_position * 20.0);
+	float pores = value_noise(local_position * 75.0);
+	ALBEDO = skin_tone * COLOR.rgb * (0.90 + mottling * 0.14 + (pores - 0.5) * 0.03);
+	ROUGHNESS = 0.84;
+	SPECULAR = 0.20;
 }

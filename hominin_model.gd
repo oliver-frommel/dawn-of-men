@@ -1,4 +1,5 @@
 extends Node3D
+
 const SKIN_SHADER: Shader = preload("res://assets/hominin_skin.gdshader")
 const FUR_SHADER: Shader = preload("res://assets/hominin_fur.gdshader")
 
@@ -7,6 +8,7 @@ var body_variant := 0
 var is_robust := false
 var wears_wrap := false
 var clan_color := Color.WHITE
+
 var figure: Node3D
 var upper_body: Node3D
 var head: Node3D
@@ -20,21 +22,28 @@ var left_shin: Node3D
 var right_shin: Node3D
 var left_ankle: Node3D
 var right_ankle: Node3D
+
 var gait_weight := 0.0
 var pose_initialized := false
 var last_heading := Vector2.ZERO
 var model_opacity := 1.0
+
 var textured_materials: Array[ShaderMaterial] = []
 var detail_materials: Array[StandardMaterial3D] = []
 var _mesh_batches: Dictionary = {}
 var _skin_mat: ShaderMaterial
 var _detail_mat: StandardMaterial3D
 
+var _hip_y := 0.68
+var _head_pivot := Vector3(0.0, 1.24, 0.02)
+var _shin_length := 0.30
+var _thigh_length := 0.34
+
 const STANCE_FRACTION := 0.60
-const FOOT_RADIUS := 0.05
-const FOOT_CENTER := 0.07
-const FOOT_HALF_SEGMENT := 0.06
-const HEAD_PIVOT := Vector3(0.0, 1.35, -0.015)
+const FOOT_SOLE_Y := 0.042
+const FOOT_CENTER := 0.055
+const FOOT_HALF_SEGMENT := 0.068
+
 
 func configure(stage: int, variant: int, robust: bool, wrap: bool, group_color: Color) -> void:
 	species_stage = stage
@@ -43,8 +52,10 @@ func configure(stage: int, variant: int, robust: bool, wrap: bool, group_color: 
 	wears_wrap = wrap
 	clan_color = group_color
 
+
 func _ready() -> void:
 	_build_body()
+
 
 func set_opacity(opacity: float) -> void:
 	if opacity == model_opacity:
@@ -63,93 +74,107 @@ func set_opacity(opacity: float) -> void:
 		tint.a = opacity
 		material.albedo_color = tint
 
+
 func set_pose(walking: bool, phase: float, heading: Vector2, delta: float) -> void:
 	if not is_instance_valid(figure) or not is_instance_valid(upper_body):
 		return
 	if pose_initialized and not walking and gait_weight <= 0.0005 and heading.distance_squared_to(last_heading) < 0.0001:
 		return
 	last_heading = heading
-	var width_scale := 1.12
-	var height_scale := 1.12
-	if species_stage == 0:
-		width_scale = 1.10
-		height_scale = 1.10
-	elif species_stage >= 2:
-		width_scale = 1.08
-		height_scale = 1.16
-	if is_robust:
-		width_scale = 1.13
-		height_scale = 1.10
+
+	var ape_like := species_stage == 0 or is_robust
+	var width_scale := 1.18 if is_robust else (1.15 if species_stage == 0 else 1.09)
+	var height_scale := 1.11 if is_robust else (1.08 if species_stage == 0 else 1.15)
+	var depth_scale := 1.16 if ape_like else 1.08
 	var female := body_variant % 3 == 1
 	if female:
-		width_scale *= 0.94
-		height_scale *= 0.96
+		var dimorphism := 0.89 if ape_like else 0.94
+		width_scale *= dimorphism
+		height_scale *= 0.92 if ape_like else 0.96
+		depth_scale *= 0.92 if ape_like else 0.95
 	elif body_variant % 3 == 2:
-		width_scale *= 1.035
-		height_scale *= 1.025
-	figure.scale = Vector3(width_scale, height_scale, 1.12)
-	if heading.length_squared() > 0.0001:
-		figure.rotation.y = lerp_angle(figure.rotation.y, atan2(heading.x, heading.y), 1.0 - exp(-14.0 * delta))
+		width_scale *= 1.05
+		height_scale *= 1.03
+		depth_scale *= 1.04
+	figure.scale = Vector3(width_scale, height_scale, depth_scale)
 
-	var pose_blend := 1.0 - exp(-12.0 * delta)
+	if heading.length_squared() > 0.0001:
+		var yaw_blend := 1.0 if delta <= 0.0 else (1.0 - exp(-14.0 * delta))
+		figure.rotation.y = lerp_angle(figure.rotation.y, atan2(heading.x, heading.y), yaw_blend)
+
+	var pose_blend := 1.0 if delta <= 0.0 else (1.0 - exp(-12.0 * delta))
 	gait_weight = lerpf(gait_weight, float(walking), pose_blend)
 	if not walking and gait_weight < 0.0005:
 		gait_weight = 0.0
 	pose_initialized = true
-	var stoop := 1.0 if species_stage == 0 else (0.6 if is_robust else 0.0)
-	var extra_lean := stoop * lerpf(0.10, 0.29, gait_weight)
+
+	var stoop := 1.0 if species_stage == 0 else (0.88 if is_robust else 0.0)
+	var extra_lean := stoop * lerpf(0.07, 0.18, gait_weight)
 	var cycle := fposmod(phase / TAU, 1.0)
 	var weight_shift := -sin(TAU * (cycle - 0.05)) * gait_weight
 	var sideways := Vector3.RIGHT.rotated(Vector3.UP, figure.rotation.y)
-	var hip_sway := weight_shift * 0.033
+	var hip_sway := weight_shift * (0.036 if ape_like else 0.026)
+
 	var thigh_length := -left_shin.position.y
 	var shin_length := -left_ankle.position.y
-	var standing_height := thigh_length + shin_length - left_leg.position.y + FOOT_RADIUS - 0.035
-	standing_height -= stoop * lerpf(0.01, 0.055, gait_weight)
-	var rise := -cos(TAU * 2.0 * (cycle - 0.05)) * 0.016 * gait_weight
+	var knee_softness := 0.044 if ape_like else 0.016
+	var standing_height := thigh_length + shin_length - left_leg.position.y + FOOT_SOLE_Y - knee_softness
+	standing_height -= stoop * lerpf(0.012, 0.040, gait_weight)
+	var rise := -cos(TAU * 2.0 * (cycle - 0.05)) * 0.014 * gait_weight
 	figure.position = sideways * hip_sway * width_scale + Vector3.UP * (standing_height + rise) * height_scale
 
 	_pose_leg(left_leg, left_shin, left_ankle, cycle, standing_height + rise, hip_sway, stoop)
 	_pose_leg(right_leg, right_shin, right_ankle, fposmod(cycle + 0.5, 1.0), standing_height + rise, hip_sway, stoop)
 
-	var arm_swing := cos(TAU * (cycle - 0.09)) * (0.24 + body_variant * 0.025) * gait_weight
-	var arm_rest := 0.035 - extra_lean * 0.8
-	left_arm.rotation.x = lerpf(left_arm.rotation.x, arm_rest + arm_swing, pose_blend)
-	right_arm.rotation.x = lerpf(right_arm.rotation.x, arm_rest - arm_swing, pose_blend)
-	left_forearm.rotation.x = -0.18 - maxf(0.0, -left_arm.rotation.x) * 0.6
-	right_forearm.rotation.x = -0.15 - maxf(0.0, -right_arm.rotation.x) * 0.6
+	# Natural ape/hominin arm carriage: bowed slightly outward at upper arm, curved inward at forearm.
+	var arm_swing := cos(TAU * (cycle - 0.09)) * (0.28 + float(body_variant) * 0.02) * gait_weight
+	var forward_lean := 0.14 if is_robust else (0.11 if species_stage == 0 else 0.02)
+	var torso_pitch := forward_lean + extra_lean + gait_weight * (0.042 + rise * 0.75)
+	var arm_rest_x := -torso_pitch * 0.68 + (0.05 if ape_like else 0.02)
+	var arm_abduct := 0.075 if is_robust else (0.065 if species_stage == 0 else 0.035)
+	var elbow_rest := -0.34 if ape_like else -0.17
 
-	var forward_lean := 0.11 if is_robust else (0.07 if species_stage == 0 else 0.0)
-	upper_body.rotation.x = forward_lean + extra_lean + gait_weight * (0.055 + rise * 0.9)
-	upper_body.rotation.y = -arm_swing * 0.4
-	upper_body.rotation.z = weight_shift * 0.042
-	var torso_pivot := Vector3(0.0, 0.69, 0.0)
+	left_arm.rotation.x = lerpf(left_arm.rotation.x, arm_rest_x + arm_swing, pose_blend)
+	right_arm.rotation.x = lerpf(right_arm.rotation.x, arm_rest_x - arm_swing, pose_blend)
+	left_arm.rotation.z = -arm_abduct
+	right_arm.rotation.z = arm_abduct
+
+	left_forearm.rotation.x = elbow_rest - maxf(0.0, -left_arm.rotation.x) * 0.55
+	right_forearm.rotation.x = elbow_rest - maxf(0.0, -right_arm.rotation.x) * 0.55
+	left_forearm.rotation.z = arm_abduct * 1.15
+	right_forearm.rotation.z = -arm_abduct * 1.15
+
+	upper_body.rotation.x = torso_pitch
+	upper_body.rotation.y = -arm_swing * 0.34
+	upper_body.rotation.z = weight_shift * (0.050 if ape_like else 0.034)
+	var torso_pivot := Vector3(0.0, _hip_y, 0.0)
 	upper_body.position = torso_pivot - upper_body.basis * torso_pivot
-	head.rotation.x = -extra_lean * 0.8
-	head.position = HEAD_PIVOT - head.basis * HEAD_PIVOT
+
+	# Counter-pitch head to keep gaze level forward under the brow ridge (never sniffing the sky!).
+	var head_level := -torso_pitch * (0.58 if ape_like else 0.75) + (0.04 if ape_like else 0.0)
+	head.rotation.x = head_level
+	head.position = _head_pivot - head.basis * _head_pivot
 
 
 func _pose_leg(hip: Node3D, knee: Node3D, ankle: Node3D, cycle: float, height: float, sway: float, stoop: float) -> void:
-	var half_stride := (0.225 + body_variant * 0.008) * gait_weight * (1.0 - stoop * 0.17)
+	var half_stride := (0.215 + float(body_variant) * 0.008) * gait_weight * (1.0 - stoop * 0.16)
 	var forward: float
 	var lift := 0.0
 	var pitch: float
 	if cycle < STANCE_FRACTION:
 		var stance := cycle / STANCE_FRACTION
 		forward = lerpf(half_stride, -half_stride, stance)
-		# Roll from the heel to a flat foot, then push off the toes.
-		pitch = -0.24 * (1.0 - smoothstep(0.0, 0.22, stance)) + 0.42 * smoothstep(0.72, 1.0, stance)
+		pitch = -0.22 * (1.0 - smoothstep(0.0, 0.22, stance)) + 0.38 * smoothstep(0.72, 1.0, stance)
 	else:
 		var swing := (cycle - STANCE_FRACTION) / (1.0 - STANCE_FRACTION)
 		forward = lerpf(-half_stride, half_stride, smoothstep(0.0, 1.0, swing))
-		lift = sin(PI * swing) * 0.13 * gait_weight
-		pitch = lerpf(0.42, -0.24, smoothstep(0.0, 0.83, swing))
+		lift = sin(PI * swing) * 0.115 * gait_weight
+		pitch = lerpf(0.38, -0.22, smoothstep(0.0, 0.83, swing))
 	pitch *= gait_weight
-	# Offset the ankle so the lowest point of the tilted sole meets the ground.
-	var sole_clearance := FOOT_RADIUS + sin(pitch) * FOOT_CENTER + absf(sin(pitch)) * FOOT_HALF_SEGMENT
+
+	var sole_clearance := FOOT_SOLE_Y + sin(pitch) * FOOT_CENTER + absf(sin(pitch)) * FOOT_HALF_SEGMENT
 	var target := Vector3(-sway, sole_clearance + lift - height - hip.position.y, forward)
 
-	# Solve the two leg segments toward the ankle, keeping the knee pointed forward.
 	var thigh := -knee.position.y
 	var shin := -ankle.position.y
 	var reach := clampf(target.length(), absf(thigh - shin) + 0.001, thigh + shin - 0.001)
@@ -170,201 +195,448 @@ func _build_body() -> void:
 	upper_body.name = "GaitSynchronizedTorso"
 	figure.add_child(upper_body)
 
-	var pigments := [Color("#503323"), Color("#633d2a"), Color("#714732")]
+	var ape_like := species_stage == 0 or is_robust
+	var female := body_variant % 3 == 1
+
+	var pigments := [Color("#533524"), Color("#64402c"), Color("#734a34")]
 	var base_tone: Color = pigments[body_variant % pigments.size()]
 	if species_stage == 0:
-		base_tone = [Color("#3a2820"), Color("#432d23"), Color("#4b3226")][body_variant % 3]
+		base_tone = [Color("#3b281f"), Color("#452f24"), Color("#4d3427")][body_variant % 3]
 	elif is_robust:
-		base_tone = [Color("#30221c"), Color("#392720"), Color("#422d23")][body_variant % 3]
+		base_tone = [Color("#2b201b"), Color("#34251e"), Color("#3b2a22")][body_variant % 3]
+
 	_skin_mat = ShaderMaterial.new()
 	_skin_mat.shader = SKIN_SHADER
 	_skin_mat.set_shader_parameter("skin_tone", base_tone)
 	textured_materials.assign([_skin_mat])
+
 	var skin := {"mat": _skin_mat, "color": Color.WHITE}
-	var face := {"mat": _skin_mat, "color": Color(1.08, 1.08, 1.08)}
-	var shadow_skin := {"mat": _skin_mat, "color": Color(0.77, 0.77, 0.77)}
+	var face_skin := {"mat": _skin_mat, "color": Color(1.06, 1.03, 1.00)}
+	var shadow_skin := {"mat": _skin_mat, "color": Color(0.72, 0.69, 0.66)}
+
 	var body_surface: Dictionary = skin
-	if species_stage == 0:
+	var coat_dark: Dictionary = shadow_skin
+	var coat_light: Dictionary = face_skin
+	if ape_like:
 		var fur := ShaderMaterial.new()
 		fur.shader = FUR_SHADER
-		var fur_tones := [Color("#765038"), Color("#825a3e"), Color("#6c4833")]
+		var fur_tones: Array[Color]
+		if is_robust:
+			fur_tones = [Color("#352822"), Color("#3e2f27"), Color("#2f2420")]
+		else:
+			fur_tones = [Color("#5b3d2a"), Color("#684631"), Color("#513626")]
 		fur.set_shader_parameter("fur_tone", fur_tones[body_variant % fur_tones.size()])
 		textured_materials.append(fur)
 		body_surface = {"mat": fur, "color": Color.WHITE}
+		coat_dark = {"mat": fur, "color": Color(0.84, 0.82, 0.80)}
+		coat_light = {"mat": fur, "color": Color(1.12, 1.09, 1.06) if (is_robust and body_variant % 3 == 2) else Color(1.05, 1.03, 1.01)}
+
 	_detail_mat = StandardMaterial3D.new()
 	_detail_mat.albedo_color = Color.WHITE
 	_detail_mat.roughness = 0.94
 	_detail_mat.vertex_color_use_as_albedo = true
 	detail_materials.assign([_detail_mat])
-	var hair := {"mat": _detail_mat, "color": Color("#211711").lightened(float(body_variant) * 0.035)}
-	var eye := {"mat": _detail_mat, "color": Color("#120f0d")}
-	var cloth := {"mat": _detail_mat, "color": clan_color.darkened(0.28)}
 
-	var female := body_variant % 3 == 1
-	var shoulder_width := 0.22 if species_stage < 2 else 0.20
+	var hair_col := Color("#1e1510").lightened(float(body_variant) * 0.03)
+	var hair := {"mat": _detail_mat, "color": hair_col}
+	var eye := {"mat": _detail_mat, "color": Color("#110e0c")}
+	var hide_base := clan_color.lerp(Color("#6b4c32"), 0.55).darkened(0.18)
+	var cloth := {"mat": _detail_mat, "color": hide_base}
+	var cloth_edge := {"mat": _detail_mat, "color": hide_base.darkened(0.28)}
+
+	# Anatomical proportions by evolutionary stage.
 	if species_stage == 0:
-		shoulder_width = 0.235
-	if is_robust:
-		shoulder_width = 0.255
-	shoulder_width *= 0.90 if female else 1.04
-	var torso_profile := PackedVector4Array([
-		Vector4(0.62, 0.115, 0.095, 0.000),
-		Vector4(0.70, 0.145, 0.110, 0.000),
-		Vector4(0.84, 0.150, 0.105, 0.005),
-		Vector4(0.98, 0.185, 0.125, 0.000),
-		Vector4(1.10, shoulder_width, 0.120, -0.015),
-		Vector4(1.18, 0.090, 0.075, -0.020),
-		Vector4(1.22, 0.070, 0.065, -0.020)
-	])
-	if species_stage == 0:
-		torso_profile = PackedVector4Array([
-			Vector4(0.62, 0.096, 0.084, 0.000),
-			Vector4(0.70, 0.116, 0.096, 0.000),
-			Vector4(0.84, 0.128, 0.100, 0.008),
-			Vector4(0.98, 0.165, 0.116, 0.000),
-			Vector4(1.10, shoulder_width, 0.120, -0.012),
-			Vector4(1.18, 0.092, 0.076, -0.020),
-			Vector4(1.22, 0.070, 0.064, -0.020)
-		])
-	if is_robust:
-		torso_profile = PackedVector4Array([
-			Vector4(0.62, 0.098, 0.086, 0.000),
-			Vector4(0.70, 0.118, 0.098, 0.000),
-			Vector4(0.84, 0.132, 0.102, 0.008),
-			Vector4(0.98, 0.176, 0.122, 0.000),
-			Vector4(1.10, shoulder_width, 0.126, -0.012),
-			Vector4(1.18, 0.096, 0.078, -0.020),
-			Vector4(1.22, 0.072, 0.066, -0.020)
-		])
-	_add_loft(upper_body, "Torso", torso_profile, body_surface, 18)
-	if female:
-		_add_ellipsoid(upper_body, "LeftBreast", Vector3(-0.076, 0.965, 0.104), Vector3(0.092, 0.105, 0.082), body_surface)
-		_add_ellipsoid(upper_body, "RightBreast", Vector3(0.076, 0.965, 0.104), Vector3(0.092, 0.105, 0.082), body_surface)
+		_thigh_length = 0.34
+		_shin_length = 0.30
+		_hip_y = 0.67
+	elif is_robust:
+		_thigh_length = 0.35
+		_shin_length = 0.30
+		_hip_y = 0.68
 	else:
-		_add_ellipsoid(upper_body, "LeftPectoral", Vector3(-0.078, 0.99, 0.082), Vector3(0.096, 0.073, 0.052), body_surface)
-		_add_ellipsoid(upper_body, "RightPectoral", Vector3(0.078, 0.99, 0.082), Vector3(0.096, 0.073, 0.052), body_surface)
-	_add_ellipsoid(upper_body, "LeftDeltoid", Vector3(-shoulder_width * 0.92, 1.075, 0.005), Vector3(0.074, 0.105, 0.084), body_surface)
-	_add_ellipsoid(upper_body, "RightDeltoid", Vector3(shoulder_width * 0.92, 1.075, 0.005), Vector3(0.074, 0.105, 0.084), body_surface)
+		_thigh_length = 0.42
+		_shin_length = 0.37
+		_hip_y = 0.80
 
-	var hip_y := 0.69
-	var hip_width := 0.096 if female else 0.082
-	_add_ellipsoid(
-		upper_body, "Pelvis", Vector3(0.0, hip_y, -0.002),
-		Vector3(0.158 if female else 0.132, 0.105, 0.108), body_surface
-	)
-	var thigh_length := 0.39 if species_stage < 2 else 0.43
-	if is_robust:
-		thigh_length = 0.37
-	left_leg = _make_pivot(figure, Vector3(-hip_width, hip_y, 0.0), "LeftLeg")
-	right_leg = _make_pivot(figure, Vector3(hip_width, hip_y, 0.0), "RightLeg")
-	left_shin = _make_pivot(left_leg, Vector3(0.0, -thigh_length, 0.0), "LeftShin")
-	right_shin = _make_pivot(right_leg, Vector3(0.0, -thigh_length, 0.0), "RightShin")
-	var upper_leg_radius := (0.075 if is_robust else 0.073) * (0.94 if female else 1.03)
-	_add_segment(left_leg, Vector3.ZERO, Vector3(0.0, -thigh_length, 0.0), upper_leg_radius, upper_leg_radius * 0.72, body_surface)
-	_add_segment(right_leg, Vector3.ZERO, Vector3(0.0, -thigh_length, 0.0), upper_leg_radius, upper_leg_radius * 0.72, body_surface)
-	_add_ellipsoid(left_shin, "LeftKneecap", Vector3(0.0, 0.0, 0.022), Vector3(0.047, 0.055, 0.032), face)
-	_add_ellipsoid(right_shin, "RightKneecap", Vector3(0.0, 0.0, 0.022), Vector3(0.047, 0.055, 0.032), face)
-	_add_segment(left_shin, Vector3.ZERO, Vector3(0.0, -0.31, 0.0), upper_leg_radius * 0.68, 0.041, body_surface)
-	_add_segment(right_shin, Vector3.ZERO, Vector3(0.0, -0.31, 0.0), upper_leg_radius * 0.68, 0.041, body_surface)
-	left_ankle = _add_foot(left_shin, skin)
-	right_ankle = _add_foot(right_shin, skin)
+	var torso_h := 0.54 if species_stage == 0 else (0.57 if is_robust else 0.56)
+	var shoulder_y := _hip_y + torso_h * 0.81
+	var neck_base_y := _hip_y + torso_h
+	var neck_h := 0.068 if is_robust else (0.075 if species_stage == 0 else 0.095)
+	var head_base_y := neck_base_y + neck_h
 
-	left_arm = _make_pivot(upper_body, Vector3(-shoulder_width * 0.90, 1.10, 0.0), "LeftArm")
-	right_arm = _make_pivot(upper_body, Vector3(shoulder_width * 0.90, 1.10, 0.0), "RightArm")
-	var arm_length := 0.72 if species_stage == 0 or is_robust else 0.59
-	var upper_arm_end := Vector3(0.0, -arm_length * 0.48, 0.015)
-	left_forearm = _make_pivot(left_arm, upper_arm_end, "LeftForearm")
-	right_forearm = _make_pivot(right_arm, upper_arm_end, "RightForearm")
-	var arm_mass := 0.92 if female else 1.04
-	_add_segment(left_arm, Vector3.ZERO, upper_arm_end, 0.060 * arm_mass, 0.050 * arm_mass, body_surface)
-	_add_segment(right_arm, Vector3.ZERO, upper_arm_end, 0.060 * arm_mass, 0.050 * arm_mass, body_surface)
-	var wrist := Vector3(0.0, -arm_length * 0.52, 0.025)
-	_add_segment(left_forearm, Vector3.ZERO, wrist, 0.050 * arm_mass, 0.031 * arm_mass, body_surface)
-	_add_segment(right_forearm, Vector3.ZERO, wrist, 0.050 * arm_mass, 0.031 * arm_mass, body_surface)
-	_add_hand(left_forearm, wrist, skin)
-	_add_hand(right_forearm, wrist, skin)
-
-	var neck_width := 0.074 if species_stage < 2 else 0.068
-	var neck_height := 0.145 if species_stage == 0 else 0.160
-	if is_robust:
-		neck_width = 0.088
-		neck_height = 0.150
+	var shoulder_w := 0.215 if species_stage == 0 else (0.242 if is_robust else 0.205)
+	var hip_w := 0.154 if species_stage == 0 else (0.168 if is_robust else 0.148)
 	if female:
-		neck_width *= 0.88
-	_add_ellipsoid(
-		upper_body, "Trapezius", Vector3(0.0, 1.185, -0.012),
-		Vector3(shoulder_width * 0.72, 0.085, 0.090), body_surface
+		shoulder_w *= 0.89
+		hip_w *= 1.05
+	else:
+		shoulder_w *= 1.03
+
+	# 1. CONTINUOUS SCULPTED TORSO (Pelvis -> Belly/Ribcage -> Chest -> Sloping Shoulders/Trapezius -> Neck).
+	_build_torso(
+		_hip_y, torso_h, neck_h, shoulder_w, hip_w,
+		ape_like, female, body_surface, coat_dark, coat_light, skin
 	)
-	_add_ellipsoid(
-		upper_body, "Neck", Vector3(0.0, 1.285, -0.018),
-		Vector3(neck_width, neck_height, neck_width * 0.92), skin
-	)
-	_add_ellipsoid(
-		upper_body, "Throat", Vector3(0.0, 1.285, 0.046),
-		Vector3(neck_width * 0.62, neck_height * 0.78, 0.032), face
-	)
+
+	# 2. LEGS (Muscular thighs seamlessly emerging from hips + rounded knees + calves + sculpted feet).
+	var leg_spread := hip_w * 0.58
+	var thigh_r := (0.084 if is_robust else (0.077 if species_stage == 0 else 0.074)) * (0.95 if female else 1.02)
+	var knee_r := thigh_r * 0.65
+	var calf_r := thigh_r * 0.66
+	var ankle_r := 0.034 if is_robust else 0.031
+
+	left_leg = _make_pivot(figure, Vector3(-leg_spread, _hip_y, 0.0), "LeftLeg")
+	right_leg = _make_pivot(figure, Vector3(leg_spread, _hip_y, 0.0), "RightLeg")
+	left_shin = _make_pivot(left_leg, Vector3(0.0, -_thigh_length, 0.0), "LeftShin")
+	right_shin = _make_pivot(right_leg, Vector3(0.0, -_thigh_length, 0.0), "RightShin")
+
+	for side in [-1.0, 1.0]:
+		var leg_node: Node3D = left_leg if side < 0.0 else right_leg
+		var shin_node: Node3D = left_shin if side < 0.0 else right_shin
+		_build_leg(leg_node, shin_node, side, thigh_r, knee_r, calf_r, ankle_r, ape_like, body_surface, coat_dark)
+
+	left_ankle = _build_foot(left_shin, -1.0, ape_like, skin)
+	right_ankle = _build_foot(right_shin, 1.0, ape_like, skin)
+
+	# 3. ARMS (Tucked seamlessly INSIDE sloping shoulder yoke — NO ball shoulder, smooth curved silhouette).
+	var arm_length := 0.66 if species_stage == 0 else (0.70 if is_robust else 0.57)
+	var upper_arm_len := arm_length * 0.49
+	var forearm_len := arm_length * 0.51
+	var arm_mass := (1.14 if is_robust else (1.05 if species_stage == 0 else 0.94)) * (0.90 if female else 1.03)
+
+	var arm_pivot_x := shoulder_w * 0.72
+	var arm_pivot_z := 0.016 if ape_like else 0.002
+	left_arm = _make_pivot(upper_body, Vector3(-arm_pivot_x, shoulder_y, arm_pivot_z), "LeftArm")
+	right_arm = _make_pivot(upper_body, Vector3(arm_pivot_x, shoulder_y, arm_pivot_z), "RightArm")
+
+	var elbow_flare := 0.044 if ape_like else 0.026
+	var left_elbow_pos := Vector3(-elbow_flare, -upper_arm_len, 0.018)
+	var right_elbow_pos := Vector3(elbow_flare, -upper_arm_len, 0.018)
+	left_forearm = _make_pivot(left_arm, left_elbow_pos, "LeftForearm")
+	right_forearm = _make_pivot(right_arm, right_elbow_pos, "RightForearm")
+
+	_build_arm(left_arm, left_forearm, left_elbow_pos, forearm_len, -1.0, arm_mass, ape_like, body_surface, coat_dark, skin)
+	_build_arm(right_arm, right_forearm, right_elbow_pos, forearm_len, 1.0, arm_mass, ape_like, body_surface, coat_dark, skin)
+
+	# 4. HEAD (Compact wide primate/hominin cranium, integrated brow ridge, prognathic muzzle/jaw).
+	var head_z := 0.056 if is_robust else (0.048 if species_stage == 0 else 0.008)
+	_head_pivot = Vector3(0.0, head_base_y - 0.015, head_z - 0.015)
 	head = _make_pivot(upper_body, Vector3.ZERO, "Head")
-	_add_head(head, skin, face, shadow_skin, hair, eye)
+	_build_head(head, head_base_y, head_z, ape_like, female, body_surface, skin, face_skin, shadow_skin, hair, eye)
+
+	# 5. OPTIONAL DRAPED HIDE WRAP (with generous clearance so glutes/thighs never clip).
 	if wears_wrap:
-		var loincloth_profile := PackedVector4Array([
-			Vector4(0.48, 0.105, 0.098, 0.010),
-			Vector4(0.59, 0.126, 0.104, 0.010),
-			Vector4(0.66, 0.133, 0.105, 0.005)
-		])
-		_add_loft(upper_body, "WovenHideWrap", loincloth_profile, cloth, 12)
+		_build_hide_wrap(upper_body, _hip_y, hip_w, cloth, cloth_edge)
+
 	_flush_batches()
 
-func _add_head(parent: Node3D, skin: Dictionary, face: Dictionary, shadow_skin: Dictionary, hair: Dictionary, eye: Dictionary) -> void:
-	var female := body_variant % 3 == 1
-	var jaw_width := 0.092 if is_robust else 0.078
+
+func _build_torso(
+	hip_y: float, torso_h: float, neck_h: float, shoulder_w: float, hip_w: float,
+	ape_like: bool, female: bool,
+	body_surface: Dictionary, coat_dark: Dictionary, coat_light: Dictionary, skin: Dictionary
+) -> void:
+	var belly_rx := hip_w * (1.06 if ape_like else 0.90)
+	var belly_front := 0.132 if is_robust else (0.122 if species_stage == 0 else 0.094)
+	var belly_back := 0.104 if ape_like else 0.092
+	var chest_rx := shoulder_w * (0.88 if ape_like else 0.89)
+	var chest_front := 0.138 if is_robust else (0.126 if species_stage == 0 else 0.114)
+	var chest_back := 0.130 if is_robust else (0.120 if species_stage == 0 else 0.105)
+	var neck_rx := 0.092 if is_robust else (0.080 if species_stage == 0 else 0.068)
+	var neck_rz := 0.086 if is_robust else (0.076 if species_stage == 0 else 0.066)
 	if female:
-		jaw_width *= 0.92
-	var skull_width := 0.108
-	if is_robust:
-		skull_width = 0.118
-	var head_profile := PackedVector4Array([
-		Vector4(1.275, jaw_width * 0.74, 0.070, 0.035),
-		Vector4(1.315, jaw_width, 0.088, 0.045),
-		Vector4(1.375, jaw_width * 0.93, 0.102, 0.030),
-		Vector4(1.445, skull_width * 0.88, 0.110, 0.005),
-		Vector4(1.535, skull_width, 0.108, -0.015),
-		Vector4(1.625, skull_width * 0.91, 0.098, -0.025),
-		Vector4(1.695, skull_width * 0.68, 0.078, -0.030),
-		Vector4(1.725, 0.018, 0.024, -0.030)
-	])
-	_add_loft(parent, "CraniumAndFace", head_profile, face, 20)
+		neck_rx *= 0.89
+		neck_rz *= 0.90
+		belly_front *= 0.94
 
-	var muzzle_depth := 0.075 if species_stage < 2 else 0.047
-	if is_robust:
-		muzzle_depth = 0.082
-	_add_ellipsoid(parent, "PrognathicMuzzle", Vector3(0.0, 1.385, 0.112), Vector3(0.067 if is_robust else 0.058, 0.052, muzzle_depth), skin)
-	_add_ellipsoid(parent, "NoseBridge", Vector3(0.0, 1.475, 0.113), Vector3(0.022, 0.064, 0.030), face)
-	_add_ellipsoid(parent, "NoseTip", Vector3(0.0, 1.425, 0.150), Vector3(0.033, 0.026, 0.034), face)
+	var hunch := 0.044 if is_robust else (0.036 if species_stage == 0 else 0.006)
+	var base_c: Color = body_surface["color"]
+	var dark_c: Color = coat_dark["color"]
+	var light_c: Color = coat_light["color"]
+	var mid_c := base_c.lerp(dark_c, 0.30)
 
-	var eye_z := 0.090
+	var rings: Array[Dictionary] = [
+		# Pelvic floor & rounded glutes (generous lateral width so upper thighs blend seamlessly)
+		{"y": hip_y - 0.082, "z": -0.006, "rx": hip_w * 0.64, "rz_f": 0.070, "rz_b": 0.080, "shape": "pelvis", "col": dark_c},
+		{"y": hip_y - 0.025, "z": -0.004, "rx": hip_w * 1.00, "rz_f": 0.098, "rz_b": 0.122, "shape": "glute", "col": mid_c},
+		{"y": hip_y + 0.045, "z": 0.004, "rx": hip_w * 1.04, "rz_f": 0.110, "rz_b": 0.118, "shape": "glute", "col": base_c},
+		# Funnel-shaped ape abdomen / leaner Homo waist
+		{"y": hip_y + torso_h * 0.24, "z": 0.012 if ape_like else 0.004, "rx": belly_rx, "rz_f": belly_front, "rz_b": belly_back, "shape": "belly", "col": base_c},
+		{"y": hip_y + torso_h * 0.44, "z": 0.016 if ape_like else 0.006, "rx": lerpf(belly_rx, chest_rx, 0.56), "rz_f": lerpf(belly_front, chest_front, 0.62), "rz_b": lerpf(belly_back, chest_back, 0.58), "shape": "ribcage", "col": base_c},
+		# Full ribcage & chest wall
+		{"y": hip_y + torso_h * 0.64, "z": hunch * 0.45, "rx": chest_rx, "rz_f": chest_front, "rz_b": chest_back, "shape": "chest", "col": base_c},
+		# Broad sloping shoulder girdle (overhangs and smoothly wraps over the upper arm socket!)
+		{"y": hip_y + torso_h * 0.80, "z": hunch * 0.68, "rx": shoulder_w * 1.00, "rz_f": chest_front * 0.94, "rz_b": chest_back * 1.02, "shape": "shoulder", "col": light_c},
+		{"y": hip_y + torso_h * 0.90, "z": hunch * 0.80, "rx": shoulder_w * 0.86, "rz_f": chest_front * 0.80, "rz_b": chest_back * 0.94, "shape": "trap", "col": light_c},
+		# Powerful triangular trapezius sloping seamlessly into thick neck
+		{"y": hip_y + torso_h * 1.00, "z": hunch * 0.95, "rx": lerpf(shoulder_w * 0.58, neck_rx * 1.28, 0.50), "rz_f": neck_rz * 1.14, "rz_b": neck_rz * 1.38, "shape": "trap", "col": base_c},
+		{"y": hip_y + torso_h + neck_h * 0.55, "z": hunch * 1.14, "rx": neck_rx * 1.08, "rz_f": neck_rz * 1.00, "rz_b": neck_rz * 1.16, "shape": "neck", "col": base_c},
+		{"y": hip_y + torso_h + neck_h * 1.12, "z": hunch * 1.24, "rx": neck_rx * 0.98, "rz_f": neck_rz * 0.92, "rz_b": neck_rz * 1.06, "shape": "neck", "col": base_c},
+	]
+
+	_add_sculpted_torso_loft(upper_body, rings, body_surface["mat"], 16, ape_like, female)
+
+	# Soft, natural female chest contour blended smoothly into the torso (subtle on apes, natural on Homo).
+	if female:
+		var b_y := hip_y + torso_h * 0.59
+		var b_x := chest_rx * 0.39
+		var b_z := hunch * 0.40 + chest_front * 0.72
+		var b_w := 0.052 if ape_like else 0.058
+		var b_h := 0.054 if ape_like else 0.060
+		var b_d := 0.036 if ape_like else 0.044
+		for side in [-1.0, 1.0]:
+			_add_ellipsoid(
+				upper_body, "ChestContour",
+				Vector3(side * b_x, b_y, b_z),
+				Vector3(b_w, b_h, b_d),
+				body_surface
+			)
+
+
+func _build_leg(
+	leg_node: Node3D, shin_node: Node3D, side: float,
+	thigh_r: float, knee_r: float, calf_r: float, ankle_r: float,
+	ape_like: bool, body_surface: Dictionary, coat_dark: Dictionary
+) -> void:
+	var tl := _thigh_length
+	var inward := -side * (0.010 if ape_like else 0.016)
+	var base_c: Color = body_surface["color"]
+	var dark_c: Color = coat_dark["color"]
+
+	# Thigh starts high & tucked seamlessly into the outer hip/gluteal contour.
+	var thigh_rings: Array[Dictionary] = [
+		{"c": Vector3(-side * 0.012, 0.072, -0.008), "rx": thigh_r * 1.04, "rz_f": thigh_r * 1.02, "rz_b": thigh_r * 1.18, "col": base_c},
+		{"c": Vector3(side * 0.002, 0.012, -0.002), "rx": thigh_r * 1.05, "rz_f": thigh_r * 1.08, "rz_b": thigh_r * 1.14, "col": base_c},
+		{"c": Vector3(inward * 0.25, -tl * 0.24, 0.006), "rx": thigh_r * 0.96, "rz_f": thigh_r * 1.04, "rz_b": thigh_r * 1.02, "col": base_c},
+		{"c": Vector3(inward * 0.65, -tl * 0.58, 0.008), "rx": thigh_r * 0.84, "rz_f": thigh_r * 0.92, "rz_b": thigh_r * 0.86, "col": base_c},
+		{"c": Vector3(inward * 0.90, -tl * 0.84, 0.004), "rx": lerpf(thigh_r * 0.78, knee_r, 0.62), "rz_f": lerpf(thigh_r * 0.84, knee_r * 1.05, 0.62), "rz_b": lerpf(thigh_r * 0.80, knee_r * 0.98, 0.62), "col": base_c},
+		{"c": Vector3(0.0, -tl, 0.002), "rx": knee_r, "rz_f": knee_r * 1.06, "rz_b": knee_r * 0.98, "col": base_c},
+	]
+	_add_tube_loft(leg_node, thigh_rings, body_surface, 10, true, true)
+
+	# Shin + gastrocnemius calf: overlaps smoothly at knee with matching radius + rounded dome cap.
+	var sl := _shin_length
+	var shin_rings: Array[Dictionary] = [
+		{"c": Vector3(0.0, 0.016, 0.004), "rx": knee_r * 0.98, "rz_f": knee_r * 1.04, "rz_b": knee_r * 0.96, "col": base_c},
+		{"c": Vector3(0.0, -sl * 0.16, -0.004), "rx": calf_r * 0.98, "rz_f": calf_r * 0.94, "rz_b": calf_r * 1.14, "col": base_c},
+		{"c": Vector3(0.0, -sl * 0.38, -0.011), "rx": calf_r * 1.02, "rz_f": calf_r * 0.88, "rz_b": calf_r * 1.22, "col": base_c},
+		{"c": Vector3(0.0, -sl * 0.70, -0.006), "rx": lerpf(calf_r, ankle_r, 0.62), "rz_f": lerpf(calf_r, ankle_r, 0.58), "rz_b": lerpf(calf_r * 1.04, ankle_r * 1.16, 0.62), "col": base_c},
+		{"c": Vector3(0.0, -sl - 0.012, -0.002), "rx": ankle_r, "rz_f": ankle_r * 1.08, "rz_b": ankle_r * 1.15, "col": dark_c},
+	]
+	_add_tube_loft(shin_node, shin_rings, body_surface, 10, true, true)
+
+
+func _build_foot(parent: Node3D, side: float, ape_like: bool, skin: Dictionary) -> Node3D:
+	var ankle := _make_pivot(parent, Vector3(0.0, -_shin_length, 0.0), "Ankle")
+	var foot_w := 0.048 if ape_like else 0.043
+	var foot_len := 0.148 if ape_like else 0.142
+	var sole := -FOOT_SOLE_Y
+	var sections: Array[Dictionary] = [
+		{"z": -0.048, "y_bot": sole + 0.009, "y_top": 0.016, "rx": foot_w * 0.66, "cx": 0.0},
+		{"z": -0.020, "y_bot": sole, "y_top": 0.032, "rx": foot_w * 0.82, "cx": 0.0},
+		{"z": 0.024, "y_bot": sole + (0.002 if ape_like else 0.005), "y_top": 0.028, "rx": foot_w * 0.84, "cx": -side * 0.002},
+		{"z": 0.078, "y_bot": sole, "y_top": 0.008, "rx": foot_w * 1.04, "cx": -side * 0.004},
+		{"z": foot_len - 0.024, "y_bot": sole, "y_top": -0.005, "rx": foot_w * 0.96, "cx": -side * 0.005},
+		{"z": foot_len, "y_bot": sole + 0.008, "y_top": -0.014, "rx": foot_w * 0.54, "cx": -side * 0.006},
+	]
+	_add_horizontal_loft(ankle, sections, skin, 8)
+	return ankle
+
+
+func _build_arm(
+	arm_node: Node3D, forearm_node: Node3D, elbow_pos: Vector3, forearm_len: float,
+	side: float, arm_mass: float, ape_like: bool,
+	body_surface: Dictionary, coat_dark: Dictionary, skin: Dictionary
+) -> void:
+	var deltoid_r := 0.068 * arm_mass
+	var bicep_r := 0.056 * arm_mass
+	var elbow_r := 0.045 * arm_mass
+	var forearm_r := (0.049 if ape_like else 0.044) * arm_mass
+	var wrist_r := 0.029 * arm_mass
+
+	var base_c: Color = body_surface["color"]
+	var dark_c: Color = coat_dark["color"]
+
+	# Upper arm starts tucked INSIDE the sloping shoulder contour (y=+0.018, inward x=-side*0.032)
+	# and sweeps smoothly outward into a tapered deltoid -> muscular bicep -> smooth elbow.
+	var upper_rings: Array[Dictionary] = [
+		{"c": Vector3(-side * 0.034, 0.018, -0.004), "rx": deltoid_r * 0.72, "rz_f": deltoid_r * 0.86, "rz_b": deltoid_r * 0.92, "col": base_c},
+		{"c": Vector3(side * 0.006, -0.024, 0.0), "rx": deltoid_r * 0.98, "rz_f": deltoid_r * 1.02, "rz_b": deltoid_r * 1.04, "col": base_c},
+		{"c": elbow_pos * 0.28 + Vector3(side * 0.014, 0.0, 0.003), "rx": deltoid_r * 0.92, "rz_f": deltoid_r * 0.96, "rz_b": deltoid_r * 0.98, "col": base_c},
+		{"c": elbow_pos * 0.58 + Vector3(side * 0.010, 0.0, 0.005), "rx": bicep_r * 0.94, "rz_f": bicep_r * 1.12, "rz_b": bicep_r * 1.06, "col": base_c},
+		{"c": elbow_pos * 0.84 + Vector3(side * 0.003, 0.0, 0.002), "rx": lerpf(bicep_r, elbow_r, 0.65), "rz_f": lerpf(bicep_r * 1.04, elbow_r * 1.04, 0.65), "rz_b": lerpf(bicep_r, elbow_r * 1.06, 0.65), "col": base_c},
+		{"c": elbow_pos, "rx": elbow_r, "rz_f": elbow_r * 1.04, "rz_b": elbow_r * 1.06, "col": base_c},
+	]
+	_add_tube_loft(arm_node, upper_rings, body_surface, 10, true, true)
+
+	# Forearm starts at exact matching elbow radius with smooth rounded dome overlap so bend has ZERO seam!
+	var wrist := Vector3(-side * 0.030, -forearm_len, 0.026)
+	var fore_rings: Array[Dictionary] = [
+		{"c": Vector3(0.0, 0.012, -0.002), "rx": elbow_r * 0.98, "rz_f": elbow_r * 1.02, "rz_b": elbow_r * 1.04, "col": base_c},
+		{"c": wrist * 0.22 + Vector3(side * 0.002, 0.0, 0.006), "rx": forearm_r * 0.98, "rz_f": forearm_r * 1.12, "rz_b": forearm_r * 1.02, "col": base_c},
+		{"c": wrist * 0.54 + Vector3(0.0, 0.0, 0.005), "rx": forearm_r * 0.80, "rz_f": forearm_r * 0.92, "rz_b": forearm_r * 0.84, "col": base_c},
+		{"c": wrist * 0.84, "rx": lerpf(forearm_r * 0.72, wrist_r, 0.72), "rz_f": lerpf(forearm_r * 0.82, wrist_r * 1.10, 0.72), "rz_b": lerpf(forearm_r * 0.76, wrist_r * 1.04, 0.72), "col": base_c},
+		{"c": wrist, "rx": wrist_r * 0.84, "rz_f": wrist_r * 1.10, "rz_b": wrist_r * 1.02, "col": dark_c},
+	]
+	_add_tube_loft(forearm_node, fore_rings, body_surface, 10, true, true)
+
+	_build_hand(forearm_node, wrist, side, ape_like, skin)
+
+
+func _build_hand(parent: Node3D, wrist: Vector3, side: float, ape_like: bool, skin: Dictionary) -> void:
+	var palm_len := 0.066 if ape_like else 0.056
+	var palm_mid := wrist + Vector3(-side * 0.006, -palm_len * 0.55, 0.012)
+	var palm_end := wrist + Vector3(-side * 0.013, -palm_len, 0.018)
+	var palm_rings: Array[Dictionary] = [
+		{"c": wrist + Vector3(0.0, 0.008, 0.0), "rx": 0.021, "rz_f": 0.029, "rz_b": 0.027},
+		{"c": palm_mid, "rx": 0.020, "rz_f": 0.038, "rz_b": 0.034},
+		{"c": palm_end, "rx": 0.016, "rz_f": 0.036, "rz_b": 0.032},
+	]
+	_add_tube_loft(parent, palm_rings, skin, 8, true, true)
+
+	var finger_len := 0.060 if ape_like else 0.048
+	for i in range(4):
+		var z_off := (1.5 - float(i)) * 0.0145
+		var len_mult := 1.0 - absf(float(i) - 1.3) * 0.12
+		var f_start := palm_end + Vector3(-side * 0.002, 0.004, z_off)
+		var f_knuckle := f_start + Vector3(-side * 0.015, -finger_len * 0.52 * len_mult, 0.007)
+		var f_tip := f_knuckle + Vector3(-side * 0.022, -finger_len * 0.48 * len_mult, 0.003)
+		_add_segment(parent, f_start, f_knuckle, 0.0082, 0.0070, skin)
+		_add_segment(parent, f_knuckle, f_tip, 0.0070, 0.0052, skin)
+
+	var thumb_start := palm_mid + Vector3(-side * 0.008, 0.004, 0.026)
+	var thumb_mid := thumb_start + Vector3(-side * 0.013, -0.020, 0.018)
+	var thumb_tip := thumb_mid + Vector3(-side * 0.013, -0.016, 0.005)
+	_add_segment(parent, thumb_start, thumb_mid, 0.0095, 0.0078, skin)
+	_add_segment(parent, thumb_mid, thumb_tip, 0.0078, 0.0058, skin)
+
+
+func _build_head(
+	parent: Node3D, base_y: float, head_z: float, ape_like: bool, female: bool,
+	body_surface: Dictionary, skin: Dictionary, face_skin: Dictionary, shadow_skin: Dictionary,
+	hair: Dictionary, eye: Dictionary
+) -> void:
+	# Compact, broad, naturally rounded primate/hominin skull (NO cone head, NO giraffe neck).
+	var skull_w := 0.094 if is_robust else (0.085 if species_stage == 0 else 0.084)
+	var skull_h := 0.222 if is_robust else (0.210 if species_stage == 0 else 0.232)
+	if female:
+		skull_w *= 0.93
+		skull_h *= 0.96
+
+	var jaw_w := skull_w * (0.94 if is_robust else (0.86 if species_stage == 0 else 0.76))
+	var muzzle_fwd := 0.052 if is_robust else (0.044 if species_stage == 0 else 0.012)
+	var cranium_back := 0.110 if ape_like else 0.114
+	var forehead_fwd := 0.078 if ape_like else 0.096
+
+	# 1. Main Skull + Face Loft (wider, rounder upper braincase - never pinched/pointy!).
+	var skull_rings: Array[Dictionary] = [
+		{"c": Vector3(0.0, base_y - 0.014, head_z + muzzle_fwd * 0.42), "rx": jaw_w * 0.64, "rz_f": 0.068 + muzzle_fwd * 0.50, "rz_b": 0.060},
+		{"c": Vector3(0.0, base_y + skull_h * 0.18, head_z + muzzle_fwd * 0.54), "rx": jaw_w * 0.92, "rz_f": 0.080 + muzzle_fwd * 0.58, "rz_b": 0.080},
+		{"c": Vector3(0.0, base_y + skull_h * 0.38, head_z + muzzle_fwd * 0.38), "rx": skull_w * (1.06 if is_robust else 0.98), "rz_f": 0.086 + muzzle_fwd * 0.44, "rz_b": cranium_back * 0.92},
+		{"c": Vector3(0.0, base_y + skull_h * 0.60, head_z + 0.008), "rx": skull_w * 1.00, "rz_f": forehead_fwd + (0.016 if ape_like else 0.004), "rz_b": cranium_back},
+		{"c": Vector3(0.0, base_y + skull_h * 0.80, head_z - 0.008), "rx": skull_w * (0.94 if ape_like else 0.98), "rz_f": forehead_fwd * (0.88 if ape_like else 0.96), "rz_b": cranium_back * 0.96},
+		{"c": Vector3(0.0, base_y + skull_h * 0.95, head_z - 0.018), "rx": skull_w * (0.74 if ape_like else 0.80), "rz_f": forehead_fwd * 0.66, "rz_b": cranium_back * 0.78},
+		{"c": Vector3(0.0, base_y + skull_h * 1.02, head_z - 0.022), "rx": skull_w * 0.36, "rz_f": 0.036, "rz_b": 0.044},
+	]
+	_add_tube_loft(parent, skull_rings, face_skin, 14, true, true)
+
+	# 2. Cranial Fur Hood (apes) or Full Rounded Hair Cap (Homo).
+	var scalp_spec := body_surface if ape_like else hair
+	if ape_like:
+		var hood_rings: Array[Dictionary] = [
+			{"c": Vector3(0.0, base_y - 0.034, head_z - 0.034), "rx": skull_w * 0.92, "rz_f": 0.032, "rz_b": cranium_back * 0.84},
+			{"c": Vector3(0.0, base_y + skull_h * 0.26, head_z - 0.024), "rx": skull_w * 1.06, "rz_f": 0.048, "rz_b": cranium_back * 0.98},
+			{"c": Vector3(0.0, base_y + skull_h * 0.56, head_z - 0.016), "rx": skull_w * 1.08, "rz_f": 0.072, "rz_b": cranium_back * 1.08},
+			{"c": Vector3(0.0, base_y + skull_h * 0.80, head_z - 0.014), "rx": skull_w * 1.00, "rz_f": forehead_fwd * 0.90, "rz_b": cranium_back * 1.04},
+			{"c": Vector3(0.0, base_y + skull_h * 0.96, head_z - 0.020), "rx": skull_w * 0.78, "rz_f": forehead_fwd * 0.68, "rz_b": cranium_back * 0.84},
+			{"c": Vector3(0.0, base_y + skull_h * 1.05, head_z - 0.024), "rx": skull_w * 0.38, "rz_f": 0.038, "rz_b": 0.048},
+		]
+		_add_tube_loft(parent, hood_rings, scalp_spec, 14, true, true)
+		if is_robust:
+			# Broad, low, smoothly integrated gorilla-like sagittal crest along cranial midline.
+			var crest_rings: Array[Dictionary] = [
+				{"c": Vector3(0.0, base_y + skull_h * 0.76, head_z - 0.024), "rx": 0.046, "rz_f": 0.056, "rz_b": 0.076},
+				{"c": Vector3(0.0, base_y + skull_h * 0.98, head_z - 0.028), "rx": 0.032, "rz_f": 0.046, "rz_b": 0.068},
+				{"c": Vector3(0.0, base_y + skull_h * 1.12, head_z - 0.032), "rx": 0.016, "rz_f": 0.032, "rz_b": 0.048},
+			]
+			_add_tube_loft(parent, crest_rings, scalp_spec, 8, true, true)
+	else:
+		var cap_rings: Array[Dictionary] = [
+			{"c": Vector3(0.0, base_y + skull_h * 0.44, head_z - 0.036), "rx": skull_w * 0.98, "rz_f": 0.028, "rz_b": cranium_back * 0.94},
+			{"c": Vector3(0.0, base_y + skull_h * 0.64, head_z - 0.020), "rx": skull_w * 1.05, "rz_f": 0.068, "rz_b": cranium_back * 1.06},
+			{"c": Vector3(0.0, base_y + skull_h * 0.84, head_z - 0.012), "rx": skull_w * 1.03, "rz_f": forehead_fwd * 0.98, "rz_b": cranium_back * 1.04},
+			{"c": Vector3(0.0, base_y + skull_h * 0.98, head_z - 0.018), "rx": skull_w * 0.84, "rz_f": forehead_fwd * 0.78, "rz_b": cranium_back * 0.84},
+			{"c": Vector3(0.0, base_y + skull_h * 1.08, head_z - 0.022), "rx": skull_w * 0.42, "rz_f": 0.042, "rz_b": 0.048},
+		]
+		_add_tube_loft(parent, cap_rings, scalp_spec, 14, true, true)
+
+	# 3. Facial Anatomy: Integrated Brow Ridge, Deep-Set Eyes, Cheekbones, Muzzle, Primate Nose, Ears.
+	var brow_y := base_y + skull_h * 0.61
+	var brow_z := head_z + forehead_fwd + (0.010 if ape_like else 0.002)
+	var brow_h := 0.017 if is_robust else (0.014 if species_stage == 0 else 0.009)
+	_add_ellipsoid(
+		parent, "BrowRidge",
+		Vector3(0.0, brow_y, brow_z),
+		Vector3(skull_w * (0.86 if ape_like else 0.78), brow_h, brow_h * 1.15),
+		skin if ape_like else face_skin
+	)
+
+	var eye_y := brow_y - brow_h * 1.25
+	var eye_z := brow_z - (0.010 if ape_like else 0.005)
+	var eye_x := skull_w * 0.39
 	for side in [-1.0, 1.0]:
-		_add_ellipsoid(parent, "EyeSocket", Vector3(side * 0.047, 1.493, eye_z), Vector3(0.031, 0.025, 0.014), shadow_skin)
-		_add_ellipsoid(parent, "Eye", Vector3(side * 0.047, 1.493, eye_z + 0.012), Vector3(0.015, 0.014, 0.009), eye)
-		_add_segment(parent, Vector3(side * 0.015, 1.531, 0.095), Vector3(side * 0.083, 1.528, 0.081), 0.018, 0.015, shadow_skin)
-		_add_ellipsoid(parent, "Ear", Vector3(side * (skull_width + 0.006), 1.445, -0.004), Vector3(0.024, 0.045, 0.034), skin)
-	var lip_radius := 0.011 if species_stage == 0 else 0.008
-	_add_segment(parent, Vector3(-0.044, 1.338, 0.146), Vector3(0.044, 1.338, 0.146), lip_radius, lip_radius, shadow_skin)
+		_add_ellipsoid(parent, "EyeSocket", Vector3(side * eye_x, eye_y, eye_z), Vector3(0.021, 0.014, 0.011), shadow_skin)
+		_add_ellipsoid(parent, "Eye", Vector3(side * eye_x, eye_y, eye_z + 0.008), Vector3(0.010, 0.009, 0.007), eye)
+		if ape_like:
+			_add_ellipsoid(
+				parent, "Cheekbone",
+				Vector3(side * skull_w * 0.76, base_y + skull_h * 0.38, head_z + 0.056),
+				Vector3(0.028 if is_robust else 0.022, 0.026, 0.036),
+				skin
+			)
+		_add_ellipsoid(
+			parent, "Ear",
+			Vector3(side * (skull_w * 0.98), base_y + skull_h * 0.48, head_z - 0.012),
+			Vector3(0.015, 0.026, 0.018),
+			skin
+		)
 
-	var cap_profile := PackedVector4Array([
-		Vector4(1.625, skull_width * 0.90, 0.079, -0.030),
-		Vector4(1.682, skull_width * 0.88, 0.078, -0.030),
-		Vector4(1.723, skull_width * 0.68, 0.062, -0.031),
-		Vector4(1.755, 0.012, 0.018, -0.032)
-	])
-	_add_loft(parent, "ShortCoarseHair", cap_profile, hair, 18)
-	if species_stage == 0:
-		for side in [-1.0, -0.55, 0.0, 0.55, 1.0]:
-			var root := Vector3(side * skull_width * 0.72, 1.690 - absf(side) * 0.018, -0.055)
-			var tip := root + Vector3(side * 0.018, 0.055 + (1.0 - absf(side)) * 0.018, -0.012)
-			_add_segment(parent, root, tip, 0.006, 0.002, hair)
-	if is_robust:
-		_add_segment(parent, Vector3(0.0, 1.730, -0.040), Vector3(0.0, 1.800, -0.040), 0.025, 0.008, skin)
-		_add_ellipsoid(parent, "SagittalCrest", Vector3(0.0, 1.775, -0.022), Vector3(0.018, 0.040, 0.090), hair)
+	var muzzle_y := base_y + skull_h * 0.24
+	var muzzle_z := head_z + 0.068 + muzzle_fwd * 0.68
+	if ape_like:
+		_add_ellipsoid(
+			parent, "Muzzle",
+			Vector3(0.0, muzzle_y, muzzle_z),
+			Vector3(jaw_w * 0.64, 0.044, 0.046 if is_robust else 0.040),
+			skin
+		)
+		_add_ellipsoid(
+			parent, "ApeNose",
+			Vector3(0.0, base_y + skull_h * 0.40, brow_z + 0.004),
+			Vector3(0.024, 0.017, 0.016),
+			shadow_skin
+		)
+	else:
+		_add_ellipsoid(parent, "NoseBridge", Vector3(0.0, base_y + skull_h * 0.45, brow_z + 0.003), Vector3(0.013, 0.026, 0.016), face_skin)
+		_add_ellipsoid(parent, "NoseTip", Vector3(0.0, base_y + skull_h * 0.37, brow_z + 0.014), Vector3(0.017, 0.013, 0.017), face_skin)
+
+	var mouth_y := base_y + skull_h * 0.16
+	var mouth_z := muzzle_z + (0.034 if ape_like else 0.018)
+	_add_segment(parent, Vector3(-0.026, mouth_y, mouth_z), Vector3(0.026, mouth_y, mouth_z), 0.0055, 0.0055, shadow_skin)
+
+
+func _build_hide_wrap(parent: Node3D, hip_y: float, hip_w: float, cloth: Dictionary, cloth_edge: Dictionary) -> void:
+	# Contoured earth-toned hide wrap with ample posterior clearance so glutes never clip through.
+	var base_c: Color = cloth["color"]
+	var edge_c: Color = cloth_edge["color"]
+	var wrap_rings: Array[Dictionary] = [
+		{"c": Vector3(0.0, hip_y - 0.17, -0.004), "rx": hip_w * 1.12, "rz_f": 0.114, "rz_b": 0.142, "col": edge_c},
+		{"c": Vector3(0.0, hip_y - 0.06, -0.004), "rx": hip_w * 1.14, "rz_f": 0.118, "rz_b": 0.150, "col": base_c},
+		{"c": Vector3(0.0, hip_y + 0.04, 0.000), "rx": hip_w * 1.12, "rz_f": 0.120, "rz_b": 0.144, "col": base_c},
+		{"c": Vector3(0.0, hip_y + 0.11, 0.004), "rx": hip_w * 1.02, "rz_f": 0.112, "rz_b": 0.124, "col": edge_c},
+	]
+	_add_tube_loft(parent, wrap_rings, cloth, 14, false, false)
+
 
 func _get_batch(parent: Node3D, material: Material) -> SurfaceTool:
 	var key := "%d:%d" % [parent.get_instance_id(), material.get_instance_id()]
@@ -381,17 +653,18 @@ func _append_colored_mesh(parent: Node3D, mesh: Mesh, xform: Transform3D, spec: 
 	var arr := mesh.surface_get_arrays(0)
 	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
 	var indices = arr[Mesh.ARRAY_INDEX]
 	var normal_basis := xform.basis.inverse().transposed()
 	if indices != null and indices.size() > 0:
 		for idx in indices:
-			st.set_color(tint)
+			st.set_color(cols[idx] if idx < cols.size() else tint)
 			if idx < normals.size():
 				st.set_normal((normal_basis * normals[idx]).normalized())
 			st.add_vertex(xform * verts[idx])
 	else:
 		for i in range(verts.size()):
-			st.set_color(tint)
+			st.set_color(cols[i] if i < cols.size() else tint)
 			if i < normals.size():
 				st.set_normal((normal_basis * normals[i]).normalized())
 			st.add_vertex(xform * verts[i])
@@ -409,26 +682,278 @@ func _flush_batches() -> void:
 	_mesh_batches.clear()
 
 
-func _add_loft(parent: Node3D, _label: String, profile: PackedVector4Array, spec: Dictionary, sides: int) -> void:
+func _add_sculpted_torso_loft(
+	parent: Node3D, rings: Array[Dictionary], material: Material,
+	sides: int, ape_like: bool, female: bool
+) -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var lo_sides := maxi(10, int(roundf(sides * 0.72)))
-	for ring in range(profile.size() - 1):
-		var lower: Vector4 = profile[ring]
-		var upper: Vector4 = profile[ring + 1]
-		for side in range(lo_sides):
-			var a0 := TAU * float(side) / float(lo_sides)
-			var a1 := TAU * float(side + 1) / float(lo_sides)
-			var p00 := Vector3(cos(a0) * lower.y, lower.x, lower.w + sin(a0) * lower.z)
-			var p01 := Vector3(cos(a0) * upper.y, upper.x, upper.w + sin(a0) * upper.z)
-			var p10 := Vector3(cos(a1) * lower.y, lower.x, lower.w + sin(a1) * lower.z)
-			var p11 := Vector3(cos(a1) * upper.y, upper.x, upper.w + sin(a1) * upper.z)
-			surface.add_vertex(p00)
-			surface.add_vertex(p01)
-			surface.add_vertex(p10)
-			surface.add_vertex(p10)
-			surface.add_vertex(p01)
-			surface.add_vertex(p11)
+
+	var ring_verts: Array[PackedVector3Array] = []
+	var ring_cols: Array[PackedColorArray] = []
+
+	for r in rings:
+		var y: float = r["y"]
+		var cz: float = r["z"]
+		var rx: float = r["rx"]
+		var rz_f: float = r["rz_f"]
+		var rz_b: float = r["rz_b"]
+		var shape: String = r["shape"]
+		var col: Color = r["col"]
+		var pts := PackedVector3Array()
+		var cols := PackedColorArray()
+		for s in range(sides):
+			var a := TAU * float(s) / float(sides)
+			var ca := cos(a)
+			var sa := sin(a)
+			var lx := ca * rx
+			var rz := rz_f if sa >= 0.0 else rz_b
+			var lz := sa * rz
+			var vy := y
+			var vcol := col
+
+			if shape == "glute":
+				if sa < -0.15:
+					var cheek := pow(sin(clampf(absf(ca), 0.0, 1.0) * PI), 1.4)
+					lz -= 0.015 * cheek * absf(sa)
+					lz += 0.010 * pow(1.0 - absf(ca), 4.0) * absf(sa)
+			elif shape == "chest":
+				if sa > 0.15:
+					var pec := sin(clampf(absf(ca), 0.0, 1.0) * PI)
+					lz += (0.010 if not female else 0.005) * pec * sa
+					lz -= 0.007 * pow(1.0 - absf(ca), 5.0) * sa
+				elif sa < -0.15:
+					var scap := sin(clampf(absf(ca), 0.0, 1.0) * PI)
+					lz -= 0.010 * scap * absf(sa)
+					lz += 0.008 * pow(1.0 - absf(ca), 4.0) * absf(sa)
+			elif shape == "shoulder":
+				# Gentle organic downward curve over outer shoulders so deltoid flows out seamlessly.
+				vy -= 0.012 * pow(absf(ca), 2.0)
+				if sa < -0.1:
+					lz -= (0.018 if ape_like else 0.006) * absf(sa)
+			elif shape == "trap":
+				# Continuous sloping ape/hominin trapezius hood from nape down to shoulder caps.
+				vy -= 0.024 * pow(absf(ca), 1.7)
+				vy += (0.018 if ape_like else 0.008) * maxf(0.0, -sa)
+				if sa > 0.2:
+					vy -= 0.008 * sa
+
+			if (shape == "pelvis" or shape == "glute") and absf(ca) < 0.35:
+				vcol = vcol.darkened(0.06)
+			elif shape == "chest" and absf(ca) > 0.85:
+				vcol = vcol.darkened(0.06)
+
+			pts.append(Vector3(lx, vy, cz + lz))
+			cols.append(vcol)
+		ring_verts.append(pts)
+		ring_cols.append(cols)
+
+	for r_idx in range(rings.size() - 1):
+		var lower := ring_verts[r_idx]
+		var upper := ring_verts[r_idx + 1]
+		var l_col := ring_cols[r_idx]
+		var u_col := ring_cols[r_idx + 1]
+		for s in range(sides):
+			var ns := (s + 1) % sides
+			surface.set_color(l_col[s]); surface.add_vertex(lower[s])
+			surface.set_color(l_col[ns]); surface.add_vertex(lower[ns])
+			surface.set_color(u_col[s]); surface.add_vertex(upper[s])
+
+			surface.set_color(l_col[ns]); surface.add_vertex(lower[ns])
+			surface.set_color(u_col[ns]); surface.add_vertex(upper[ns])
+			surface.set_color(u_col[s]); surface.add_vertex(upper[s])
+
+	# Close bottom and top smoothly.
+	var bot_r := rings[0]
+	var bot_pole := Vector3(0.0, bot_r["y"] - 0.026, bot_r["z"])
+	var bot_col: Color = bot_r["col"]
+	for s in range(sides):
+		var ns := (s + 1) % sides
+		surface.set_color(bot_col); surface.add_vertex(bot_pole)
+		surface.set_color(ring_cols[0][ns]); surface.add_vertex(ring_verts[0][ns])
+		surface.set_color(ring_cols[0][s]); surface.add_vertex(ring_verts[0][s])
+
+	var top_idx := rings.size() - 1
+	var top_r := rings[top_idx]
+	var top_pole := Vector3(0.0, top_r["y"] + 0.022, top_r["z"])
+	var top_col: Color = top_r["col"]
+	for s in range(sides):
+		var ns := (s + 1) % sides
+		surface.set_color(top_col); surface.add_vertex(top_pole)
+		surface.set_color(ring_cols[top_idx][s]); surface.add_vertex(ring_verts[top_idx][s])
+		surface.set_color(ring_cols[top_idx][ns]); surface.add_vertex(ring_verts[top_idx][ns])
+
+	surface.index()
+	surface.generate_normals()
+	_append_colored_mesh(parent, surface.commit(), Transform3D.IDENTITY, {"mat": material, "color": Color.WHITE})
+
+
+func _add_tube_loft(
+	parent: Node3D, rings: Array[Dictionary], spec: Dictionary,
+	sides: int, cap_start: bool, cap_end: bool
+) -> void:
+	# Multi-ring organic tube with 2-ring smooth hemispherical joint caps (no hard cylinder creases!).
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var default_col: Color = spec["color"]
+	var going_up: bool = (rings[rings.size() - 1]["c"].y >= rings[0]["c"].y)
+
+	# Build expanded ring list with smooth dome bevel rings on capped ends.
+	var all_rings: Array[Dictionary] = []
+	if cap_start:
+		var r0 := rings[0]
+		var cap_r := minf(r0["rx"], 0.5 * (r0["rz_f"] + r0["rz_b"])) * 0.72
+		var dir_y := -1.0 if going_up else 1.0
+		all_rings.append({
+			"c": r0["c"] + Vector3(0.0, dir_y * cap_r * 0.65, 0.0),
+			"rx": r0["rx"] * 0.68, "rz_f": r0["rz_f"] * 0.68, "rz_b": r0["rz_b"] * 0.68,
+			"col": r0.get("col", default_col)
+		})
+	for r in rings:
+		all_rings.append(r)
+	if cap_end:
+		var rn := rings[rings.size() - 1]
+		var cap_r := minf(rn["rx"], 0.5 * (rn["rz_f"] + rn["rz_b"])) * 0.72
+		var dir_y := 1.0 if going_up else -1.0
+		all_rings.append({
+			"c": rn["c"] + Vector3(0.0, dir_y * cap_r * 0.65, 0.0),
+			"rx": rn["rx"] * 0.68, "rz_f": rn["rz_f"] * 0.68, "rz_b": rn["rz_b"] * 0.68,
+			"col": rn.get("col", default_col)
+		})
+
+	var ring_verts: Array[PackedVector3Array] = []
+	var ring_cols: Array[Color] = []
+	for r in all_rings:
+		var c: Vector3 = r["c"]
+		var rx: float = r["rx"]
+		var rz_f: float = r["rz_f"]
+		var rz_b: float = r["rz_b"]
+		var col: Color = r.get("col", default_col)
+		var pts := PackedVector3Array()
+		for s in range(sides):
+			var a := TAU * float(s) / float(sides)
+			var ca := cos(a)
+			var sa := sin(a)
+			var rz := rz_f if sa >= 0.0 else rz_b
+			pts.append(Vector3(c.x + ca * rx, c.y, c.z + sa * rz))
+		ring_verts.append(pts)
+		ring_cols.append(col)
+
+	for i in range(all_rings.size() - 1):
+		var r0 := ring_verts[i]
+		var r1 := ring_verts[i + 1]
+		var c0 := ring_cols[i]
+		var c1 := ring_cols[i + 1]
+		for s in range(sides):
+			var ns := (s + 1) % sides
+			if going_up:
+				surface.set_color(c0); surface.add_vertex(r0[s])
+				surface.set_color(c0); surface.add_vertex(r0[ns])
+				surface.set_color(c1); surface.add_vertex(r1[s])
+
+				surface.set_color(c0); surface.add_vertex(r0[ns])
+				surface.set_color(c1); surface.add_vertex(r1[ns])
+				surface.set_color(c1); surface.add_vertex(r1[s])
+			else:
+				surface.set_color(c0); surface.add_vertex(r0[s])
+				surface.set_color(c1); surface.add_vertex(r1[s])
+				surface.set_color(c0); surface.add_vertex(r0[ns])
+
+				surface.set_color(c0); surface.add_vertex(r0[ns])
+				surface.set_color(c1); surface.add_vertex(r1[s])
+				surface.set_color(c1); surface.add_vertex(r1[ns])
+
+	if cap_start:
+		var r0 := rings[0]
+		var cap_r := minf(r0["rx"], 0.5 * (r0["rz_f"] + r0["rz_b"])) * 0.72
+		var dir_y := -1.0 if going_up else 1.0
+		var pole: Vector3 = r0["c"] + Vector3(0.0, dir_y * cap_r, 0.0)
+		var c0 := ring_cols[0]
+		for s in range(sides):
+			var ns := (s + 1) % sides
+			surface.set_color(c0); surface.add_vertex(pole)
+			if going_up:
+				surface.set_color(c0); surface.add_vertex(ring_verts[0][ns])
+				surface.set_color(c0); surface.add_vertex(ring_verts[0][s])
+			else:
+				surface.set_color(c0); surface.add_vertex(ring_verts[0][s])
+				surface.set_color(c0); surface.add_vertex(ring_verts[0][ns])
+
+	if cap_end:
+		var last := all_rings.size() - 1
+		var rn := rings[rings.size() - 1]
+		var cap_r := minf(rn["rx"], 0.5 * (rn["rz_f"] + rn["rz_b"])) * 0.72
+		var dir_y := 1.0 if going_up else -1.0
+		var pole: Vector3 = rn["c"] + Vector3(0.0, dir_y * cap_r, 0.0)
+		var cn := ring_cols[last]
+		for s in range(sides):
+			var ns := (s + 1) % sides
+			surface.set_color(cn); surface.add_vertex(pole)
+			if going_up:
+				surface.set_color(cn); surface.add_vertex(ring_verts[last][s])
+				surface.set_color(cn); surface.add_vertex(ring_verts[last][ns])
+			else:
+				surface.set_color(cn); surface.add_vertex(ring_verts[last][ns])
+				surface.set_color(cn); surface.add_vertex(ring_verts[last][s])
+
+	surface.index()
+	surface.generate_normals()
+	_append_colored_mesh(parent, surface.commit(), Transform3D.IDENTITY, spec)
+
+
+func _add_horizontal_loft(parent: Node3D, sections: Array[Dictionary], spec: Dictionary, sides: int) -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var col: Color = spec["color"]
+
+	var ring_verts: Array[PackedVector3Array] = []
+	for sec in sections:
+		var z: float = sec["z"]
+		var yb: float = sec["y_bot"]
+		var yt: float = sec["y_top"]
+		var cy := 0.5 * (yb + yt)
+		var ry := maxf(0.004, 0.5 * (yt - yb))
+		var rx: float = sec["rx"]
+		var cx: float = sec["cx"]
+		var pts := PackedVector3Array()
+		for s in range(sides):
+			var a := TAU * float(s) / float(sides)
+			var ca := cos(a)
+			var sa := sin(a)
+			var vy := cy + sa * ry if sa >= 0.0 else lerpf(cy + sa * ry, yb, 0.45 * absf(sa))
+			pts.append(Vector3(cx + ca * rx, vy, z))
+		ring_verts.append(pts)
+
+	for i in range(sections.size() - 1):
+		var r0 := ring_verts[i]
+		var r1 := ring_verts[i + 1]
+		for s in range(sides):
+			var ns := (s + 1) % sides
+			surface.set_color(col); surface.add_vertex(r0[s])
+			surface.set_color(col); surface.add_vertex(r1[s])
+			surface.set_color(col); surface.add_vertex(r0[ns])
+
+			surface.set_color(col); surface.add_vertex(r1[s])
+			surface.set_color(col); surface.add_vertex(r1[ns])
+			surface.set_color(col); surface.add_vertex(r0[ns])
+
+	var s0 := sections[0]
+	var heel_pole := Vector3(s0["cx"], 0.5 * (s0["y_bot"] + s0["y_top"]), s0["z"] - 0.014)
+	for s in range(sides):
+		var ns := (s + 1) % sides
+		surface.set_color(col); surface.add_vertex(heel_pole)
+		surface.set_color(col); surface.add_vertex(ring_verts[0][s])
+		surface.set_color(col); surface.add_vertex(ring_verts[0][ns])
+
+	var last := sections.size() - 1
+	var sn := sections[last]
+	var toe_pole := Vector3(sn["cx"], 0.5 * (sn["y_bot"] + sn["y_top"]), sn["z"] + 0.014)
+	for s in range(sides):
+		var ns := (s + 1) % sides
+		surface.set_color(col); surface.add_vertex(toe_pole)
+		surface.set_color(col); surface.add_vertex(ring_verts[last][ns])
+		surface.set_color(col); surface.add_vertex(ring_verts[last][s])
+
 	surface.index()
 	surface.generate_normals()
 	_append_colored_mesh(parent, surface.commit(), Transform3D.IDENTITY, spec)
@@ -439,8 +964,8 @@ func _add_segment(parent: Node3D, start: Vector3, finish: Vector3, radius_start:
 	if direction.length_squared() < 0.000001:
 		return
 	var cylinder := CylinderMesh.new()
-	cylinder.top_radius = radius_start
-	cylinder.bottom_radius = radius_finish
+	cylinder.bottom_radius = radius_start
+	cylinder.top_radius = radius_finish
 	cylinder.height = direction.length()
 	cylinder.radial_segments = 6 if maxf(radius_start, radius_finish) < 0.025 else 8
 	cylinder.rings = 1
@@ -458,27 +983,6 @@ func _add_ellipsoid(parent: Node3D, _label: String, center: Vector3, radii: Vect
 	var xform := Transform3D(Basis.from_scale(radii), center)
 	_append_colored_mesh(parent, sphere, xform, spec)
 
-
-func _add_foot(parent: Node3D, spec: Dictionary) -> Node3D:
-	var ankle := _make_pivot(parent, Vector3(0.0, -0.31, 0.0), "Ankle")
-	var foot := CapsuleMesh.new()
-	foot.radius = FOOT_RADIUS
-	foot.height = 2.0 * (FOOT_RADIUS + FOOT_HALF_SEGMENT)
-	foot.radial_segments = 8
-	foot.rings = 4
-	var xform := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 0.0, FOOT_CENTER))
-	_append_colored_mesh(ankle, foot, xform, spec)
-	return ankle
-func _add_hand(parent: Node3D, wrist: Vector3, spec: Dictionary) -> void:
-	var palm_end := wrist + Vector3(0.0, -0.050, 0.030)
-	_add_segment(parent, wrist, palm_end, 0.030, 0.025, spec)
-	for finger in range(4):
-		var spread := (float(finger) - 1.5) * 0.014
-		var start := palm_end + Vector3(spread, -0.008, 0.0)
-		var finish := start + Vector3(spread * 0.25, -0.061 + absf(spread) * 0.5, 0.009)
-		_add_segment(parent, start, finish, 0.008, 0.005, spec)
-	var thumb_start := palm_end + Vector3(0.025, 0.010, 0.0)
-	_add_segment(parent, thumb_start, thumb_start + Vector3(0.032, -0.032, 0.016), 0.010, 0.006, spec)
 
 func _make_pivot(parent: Node3D, local_position: Vector3, label: String) -> Node3D:
 	var pivot := Node3D.new()
