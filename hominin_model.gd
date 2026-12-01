@@ -258,13 +258,13 @@ func _build_body() -> void:
 		_shin_length = 0.37
 		_hip_y = 0.80
 
-	var torso_h := 0.54 if species_stage == 0 else (0.57 if is_robust else 0.56)
-	var shoulder_y := _hip_y + torso_h * 0.81
+	var torso_h := 0.54 if species_stage == 0 else (0.57 if is_robust else 0.55)
+	var shoulder_y := _hip_y + torso_h * (0.81 if ape_like else 0.87)
 	var neck_base_y := _hip_y + torso_h
-	var neck_h := 0.068 if is_robust else (0.075 if species_stage == 0 else 0.095)
+	var neck_h := 0.068 if is_robust else (0.074 if species_stage == 0 else 0.072)
 	var head_base_y := neck_base_y + neck_h
 
-	var shoulder_w := 0.215 if species_stage == 0 else (0.242 if is_robust else 0.205)
+	var shoulder_w := 0.215 if species_stage == 0 else (0.242 if is_robust else 0.212)
 	var hip_w := 0.154 if species_stage == 0 else (0.168 if is_robust else 0.148)
 	if female:
 		shoulder_w *= 0.89
@@ -355,35 +355,52 @@ func _build_torso(
 	var light_c: Color = coat_light["color"]
 	var mid_c := base_c.lerp(dark_c, 0.30)
 
-	var rings: Array[Dictionary] = [
-		# Pelvic floor & rounded glutes (generous lateral width so upper thighs blend seamlessly)
-		{"y": hip_y - 0.082, "z": -0.006, "rx": hip_w * 0.64, "rz_f": 0.070, "rz_b": 0.080, "shape": "pelvis", "col": dark_c},
-		{"y": hip_y - 0.025, "z": -0.004, "rx": hip_w * 1.00, "rz_f": 0.098, "rz_b": 0.122, "shape": "glute", "col": mid_c},
-		{"y": hip_y + 0.045, "z": 0.004, "rx": hip_w * 1.04, "rz_f": 0.110, "rz_b": 0.118, "shape": "glute", "col": base_c},
-		# Funnel-shaped ape abdomen / leaner Homo waist
-		{"y": hip_y + torso_h * 0.24, "z": 0.012 if ape_like else 0.004, "rx": belly_rx, "rz_f": belly_front, "rz_b": belly_back, "shape": "belly", "col": base_c},
-		{"y": hip_y + torso_h * 0.44, "z": 0.016 if ape_like else 0.006, "rx": lerpf(belly_rx, chest_rx, 0.56), "rz_f": lerpf(belly_front, chest_front, 0.62), "rz_b": lerpf(belly_back, chest_back, 0.58), "shape": "ribcage", "col": base_c},
-		# Full ribcage & chest wall
-		{"y": hip_y + torso_h * 0.64, "z": hunch * 0.45, "rx": chest_rx, "rz_f": chest_front, "rz_b": chest_back, "shape": "chest", "col": base_c},
-		# Broad sloping shoulder girdle (overhangs and smoothly wraps over the upper arm socket!)
-		{"y": hip_y + torso_h * 0.80, "z": hunch * 0.68, "rx": shoulder_w * 1.00, "rz_f": chest_front * 0.94, "rz_b": chest_back * 1.02, "shape": "shoulder", "col": light_c},
-		{"y": hip_y + torso_h * 0.90, "z": hunch * 0.80, "rx": shoulder_w * 0.86, "rz_f": chest_front * 0.80, "rz_b": chest_back * 0.94, "shape": "trap", "col": light_c},
-		# Powerful triangular trapezius sloping seamlessly into thick neck
-		{"y": hip_y + torso_h * 1.00, "z": hunch * 0.95, "rx": lerpf(shoulder_w * 0.58, neck_rx * 1.28, 0.50), "rz_f": neck_rz * 1.14, "rz_b": neck_rz * 1.38, "shape": "trap", "col": base_c},
-		{"y": hip_y + torso_h + neck_h * 0.55, "z": hunch * 1.14, "rx": neck_rx * 1.08, "rz_f": neck_rz * 1.00, "rz_b": neck_rz * 1.16, "shape": "neck", "col": base_c},
-		{"y": hip_y + torso_h + neck_h * 1.12, "z": hunch * 1.24, "rx": neck_rx * 0.98, "rz_f": neck_rz * 0.92, "rz_b": neck_rz * 1.06, "shape": "neck", "col": base_c},
-	]
+	var rings: Array[Dictionary]
+	if ape_like:
+		rings = [
+			# Pelvic floor & rounded glutes (generous lateral width so upper thighs blend seamlessly)
+			{"y": hip_y - 0.080, "z": -0.006, "rx": hip_w * 0.62, "rz_f": 0.068, "rz_b": 0.078, "shape": "pelvis", "col": dark_c},
+			{"y": hip_y - 0.022, "z": -0.004, "rx": hip_w * 1.02, "rz_f": 0.098, "rz_b": 0.122, "shape": "glute", "col": mid_c},
+			{"y": hip_y + 0.045, "z": 0.004, "rx": hip_w * 1.05, "rz_f": 0.110, "rz_b": 0.118, "shape": "glute", "col": base_c},
+			# Funnel-shaped ape abdomen & deep ribcage
+			{"y": hip_y + torso_h * 0.24, "z": 0.012, "rx": belly_rx, "rz_f": belly_front, "rz_b": belly_back, "shape": "belly", "col": base_c},
+			{"y": hip_y + torso_h * 0.44, "z": 0.016, "rx": lerpf(belly_rx, chest_rx, 0.56), "rz_f": lerpf(belly_front, chest_front, 0.62), "rz_b": lerpf(belly_back, chest_back, 0.58), "shape": "ribcage", "col": base_c},
+			{"y": hip_y + torso_h * 0.64, "z": hunch * 0.45, "rx": chest_rx, "rz_f": chest_front, "rz_b": chest_back, "shape": "chest", "col": base_c},
+			# Broad sloping ape shoulder girdle wrapping cleanly over the upper arm socket
+			{"y": hip_y + torso_h * 0.80, "z": hunch * 0.68, "rx": shoulder_w * 1.00, "rz_f": chest_front * 0.94, "rz_b": chest_back * 1.02, "shape": "shoulder", "col": light_c},
+			{"y": hip_y + torso_h * 0.90, "z": hunch * 0.80, "rx": shoulder_w * 0.86, "rz_f": chest_front * 0.80, "rz_b": chest_back * 0.94, "shape": "trap", "col": light_c},
+			# Powerful triangular trapezius sloping seamlessly into thick neck
+			{"y": hip_y + torso_h * 1.00, "z": hunch * 0.95, "rx": lerpf(shoulder_w * 0.58, neck_rx * 1.28, 0.50), "rz_f": neck_rz * 1.14, "rz_b": neck_rz * 1.38, "shape": "trap", "col": base_c},
+			{"y": hip_y + torso_h + neck_h * 0.55, "z": hunch * 1.14, "rx": neck_rx * 1.08, "rz_f": neck_rz * 1.00, "rz_b": neck_rz * 1.16, "shape": "neck", "col": base_c},
+			{"y": hip_y + torso_h + neck_h * 1.12, "z": hunch * 1.24, "rx": neck_rx * 0.98, "rz_f": neck_rz * 0.92, "rz_b": neck_rz * 1.06, "shape": "neck", "col": base_c},
+		]
+	else:
+		# Athletic Homo torso: leaner waist, broad squared-off human shoulders, crisp clavicle/trapezius, proportional neck.
+		rings = [
+			{"y": hip_y - 0.080, "z": -0.006, "rx": hip_w * 0.62, "rz_f": 0.068, "rz_b": 0.078, "shape": "pelvis", "col": dark_c},
+			{"y": hip_y - 0.022, "z": -0.004, "rx": hip_w * 1.02, "rz_f": 0.096, "rz_b": 0.118, "shape": "glute", "col": mid_c},
+			{"y": hip_y + 0.045, "z": 0.002, "rx": hip_w * 1.02, "rz_f": 0.102, "rz_b": 0.112, "shape": "glute", "col": base_c},
+			{"y": hip_y + torso_h * 0.26, "z": 0.004, "rx": belly_rx, "rz_f": belly_front, "rz_b": belly_back, "shape": "belly", "col": base_c},
+			{"y": hip_y + torso_h * 0.48, "z": 0.006, "rx": lerpf(belly_rx, chest_rx, 0.64), "rz_f": lerpf(belly_front, chest_front, 0.68), "rz_b": lerpf(belly_back, chest_back, 0.64), "shape": "ribcage", "col": base_c},
+			{"y": hip_y + torso_h * 0.70, "z": 0.004, "rx": chest_rx * 1.02, "rz_f": chest_front, "rz_b": chest_back, "shape": "chest", "col": base_c},
+			# Broader, higher human shoulders with clean clavicle shelf (no bowling-pin cone!)
+			{"y": hip_y + torso_h * 0.87, "z": 0.002, "rx": shoulder_w * 1.02, "rz_f": chest_front * 0.88, "rz_b": chest_back * 0.94, "shape": "shoulder", "col": light_c},
+			{"y": hip_y + torso_h * 0.95, "z": 0.002, "rx": shoulder_w * 0.78, "rz_f": chest_front * 0.70, "rz_b": chest_back * 0.78, "shape": "trap", "col": light_c},
+			{"y": hip_y + torso_h * 1.01, "z": 0.004, "rx": neck_rx * 1.18, "rz_f": neck_rz * 1.04, "rz_b": neck_rz * 1.08, "shape": "neck", "col": base_c},
+			{"y": hip_y + torso_h + neck_h * 0.55, "z": 0.006, "rx": neck_rx * 1.02, "rz_f": neck_rz * 0.96, "rz_b": neck_rz * 1.00, "shape": "neck", "col": base_c},
+			{"y": hip_y + torso_h + neck_h * 1.12, "z": 0.008, "rx": neck_rx * 0.98, "rz_f": neck_rz * 0.92, "rz_b": neck_rz * 0.98, "shape": "neck", "col": base_c},
+		]
 
-	_add_sculpted_torso_loft(upper_body, rings, body_surface["mat"], 16, ape_like, female)
+	_add_sculpted_torso_loft(upper_body, rings, body_surface["mat"], 12, ape_like, female)
 
-	# Soft, natural female chest contour blended smoothly into the torso (subtle on apes, natural on Homo).
+	# Soft, natural female chest contour blended smoothly into the torso.
 	if female:
 		var b_y := hip_y + torso_h * 0.59
 		var b_x := chest_rx * 0.39
-		var b_z := hunch * 0.40 + chest_front * 0.72
-		var b_w := 0.052 if ape_like else 0.058
-		var b_h := 0.054 if ape_like else 0.060
-		var b_d := 0.036 if ape_like else 0.044
+		var b_z := hunch * 0.40 + chest_front * 0.66
+		var b_w := 0.056 if ape_like else 0.060
+		var b_h := 0.054 if ape_like else 0.058
+		var b_d := 0.032 if ape_like else 0.040
 		for side in [-1.0, 1.0]:
 			_add_ellipsoid(
 				upper_body, "ChestContour",
@@ -412,7 +429,7 @@ func _build_leg(
 		{"c": Vector3(inward * 0.90, -tl * 0.84, 0.004), "rx": lerpf(thigh_r * 0.78, knee_r, 0.62), "rz_f": lerpf(thigh_r * 0.84, knee_r * 1.05, 0.62), "rz_b": lerpf(thigh_r * 0.80, knee_r * 0.98, 0.62), "col": base_c},
 		{"c": Vector3(0.0, -tl, 0.002), "rx": knee_r, "rz_f": knee_r * 1.06, "rz_b": knee_r * 0.98, "col": base_c},
 	]
-	_add_tube_loft(leg_node, thigh_rings, body_surface, 10, true, true)
+	_add_tube_loft(leg_node, thigh_rings, body_surface, 8, true, true, false, true)
 
 	# Shin + gastrocnemius calf: overlaps smoothly at knee with matching radius + rounded dome cap.
 	var sl := _shin_length
@@ -423,7 +440,7 @@ func _build_leg(
 		{"c": Vector3(0.0, -sl * 0.70, -0.006), "rx": lerpf(calf_r, ankle_r, 0.62), "rz_f": lerpf(calf_r, ankle_r, 0.58), "rz_b": lerpf(calf_r * 1.04, ankle_r * 1.16, 0.62), "col": base_c},
 		{"c": Vector3(0.0, -sl - 0.012, -0.002), "rx": ankle_r, "rz_f": ankle_r * 1.08, "rz_b": ankle_r * 1.15, "col": dark_c},
 	]
-	_add_tube_loft(shin_node, shin_rings, body_surface, 10, true, true)
+	_add_tube_loft(shin_node, shin_rings, body_surface, 8, true, true, true, false)
 
 
 func _build_foot(parent: Node3D, side: float, ape_like: bool, skin: Dictionary) -> Node3D:
@@ -439,7 +456,7 @@ func _build_foot(parent: Node3D, side: float, ape_like: bool, skin: Dictionary) 
 		{"z": foot_len - 0.024, "y_bot": sole, "y_top": -0.005, "rx": foot_w * 0.96, "cx": -side * 0.005},
 		{"z": foot_len, "y_bot": sole + 0.008, "y_top": -0.014, "rx": foot_w * 0.54, "cx": -side * 0.006},
 	]
-	_add_horizontal_loft(ankle, sections, skin, 8)
+	_add_horizontal_loft(ankle, sections, skin, 6)
 	return ankle
 
 
@@ -467,7 +484,7 @@ func _build_arm(
 		{"c": elbow_pos * 0.84 + Vector3(side * 0.003, 0.0, 0.002), "rx": lerpf(bicep_r, elbow_r, 0.65), "rz_f": lerpf(bicep_r * 1.04, elbow_r * 1.04, 0.65), "rz_b": lerpf(bicep_r, elbow_r * 1.06, 0.65), "col": base_c},
 		{"c": elbow_pos, "rx": elbow_r, "rz_f": elbow_r * 1.04, "rz_b": elbow_r * 1.06, "col": base_c},
 	]
-	_add_tube_loft(arm_node, upper_rings, body_surface, 10, true, true)
+	_add_tube_loft(arm_node, upper_rings, body_surface, 8, true, true, false, true)
 
 	# Forearm starts at exact matching elbow radius with smooth rounded dome overlap so bend has ZERO seam!
 	var wrist := Vector3(-side * 0.030, -forearm_len, 0.026)
@@ -478,33 +495,30 @@ func _build_arm(
 		{"c": wrist * 0.84, "rx": lerpf(forearm_r * 0.72, wrist_r, 0.72), "rz_f": lerpf(forearm_r * 0.82, wrist_r * 1.10, 0.72), "rz_b": lerpf(forearm_r * 0.76, wrist_r * 1.04, 0.72), "col": base_c},
 		{"c": wrist, "rx": wrist_r * 0.84, "rz_f": wrist_r * 1.10, "rz_b": wrist_r * 1.02, "col": dark_c},
 	]
-	_add_tube_loft(forearm_node, fore_rings, body_surface, 10, true, true)
+	_add_tube_loft(forearm_node, fore_rings, body_surface, 8, true, true, true, false)
 
 	_build_hand(forearm_node, wrist, side, ape_like, skin)
 
 
 func _build_hand(parent: Node3D, wrist: Vector3, side: float, ape_like: bool, skin: Dictionary) -> void:
-	var palm_len := 0.066 if ape_like else 0.056
-	var palm_mid := wrist + Vector3(-side * 0.006, -palm_len * 0.55, 0.012)
-	var palm_end := wrist + Vector3(-side * 0.013, -palm_len, 0.018)
-	var palm_rings: Array[Dictionary] = [
-		{"c": wrist + Vector3(0.0, 0.008, 0.0), "rx": 0.021, "rz_f": 0.029, "rz_b": 0.027},
-		{"c": palm_mid, "rx": 0.020, "rz_f": 0.038, "rz_b": 0.034},
-		{"c": palm_end, "rx": 0.016, "rz_f": 0.036, "rz_b": 0.032},
+	# Continuous sculpted palm + naturally curled finger-cluster loft (saves ~700 tris vs 16 finger cylinders).
+	var palm_len := 0.064 if ape_like else 0.054
+	var finger_len := 0.058 if ape_like else 0.046
+	var palm_mid := wrist + Vector3(-side * 0.006, -palm_len * 0.55, 0.011)
+	var knuckle := wrist + Vector3(-side * 0.013, -palm_len, 0.017)
+	var finger_mid := knuckle + Vector3(-side * 0.016, -finger_len * 0.52, 0.007)
+	var finger_tip := finger_mid + Vector3(-side * 0.022, -finger_len * 0.48, 0.003)
+	var hand_rings: Array[Dictionary] = [
+		{"c": wrist + Vector3(0.0, 0.008, 0.0), "rx": 0.021, "rz_f": 0.028, "rz_b": 0.026},
+		{"c": palm_mid, "rx": 0.020, "rz_f": 0.037, "rz_b": 0.033},
+		{"c": knuckle, "rx": 0.017, "rz_f": 0.036, "rz_b": 0.031},
+		{"c": finger_mid, "rx": 0.013, "rz_f": 0.032, "rz_b": 0.027},
+		{"c": finger_tip, "rx": 0.009, "rz_f": 0.022, "rz_b": 0.018},
 	]
-	_add_tube_loft(parent, palm_rings, skin, 8, true, true)
+	_add_tube_loft(parent, hand_rings, skin, 6, true, true, false, false)
 
-	var finger_len := 0.060 if ape_like else 0.048
-	for i in range(4):
-		var z_off := (1.5 - float(i)) * 0.0145
-		var len_mult := 1.0 - absf(float(i) - 1.3) * 0.12
-		var f_start := palm_end + Vector3(-side * 0.002, 0.004, z_off)
-		var f_knuckle := f_start + Vector3(-side * 0.015, -finger_len * 0.52 * len_mult, 0.007)
-		var f_tip := f_knuckle + Vector3(-side * 0.022, -finger_len * 0.48 * len_mult, 0.003)
-		_add_segment(parent, f_start, f_knuckle, 0.0082, 0.0070, skin)
-		_add_segment(parent, f_knuckle, f_tip, 0.0070, 0.0052, skin)
-
-	var thumb_start := palm_mid + Vector3(-side * 0.008, 0.004, 0.026)
+	# Opposable thumb along anterior/medial (+Z, -side) palm edge.
+	var thumb_start := palm_mid + Vector3(-side * 0.007, 0.004, 0.024)
 	var thumb_mid := thumb_start + Vector3(-side * 0.013, -0.020, 0.018)
 	var thumb_tip := thumb_mid + Vector3(-side * 0.013, -0.016, 0.005)
 	_add_segment(parent, thumb_start, thumb_mid, 0.0095, 0.0078, skin)
@@ -517,58 +531,58 @@ func _build_head(
 	hair: Dictionary, eye: Dictionary
 ) -> void:
 	# Compact, broad, naturally rounded primate/hominin skull (NO cone head, NO giraffe neck).
-	var skull_w := 0.094 if is_robust else (0.085 if species_stage == 0 else 0.084)
-	var skull_h := 0.222 if is_robust else (0.210 if species_stage == 0 else 0.232)
+	var skull_w := 0.098 if is_robust else (0.091 if species_stage == 0 else 0.090)
+	var skull_h := 0.232 if is_robust else (0.222 if species_stage == 0 else 0.244)
 	if female:
 		skull_w *= 0.93
 		skull_h *= 0.96
 
-	var jaw_w := skull_w * (0.94 if is_robust else (0.86 if species_stage == 0 else 0.76))
-	var muzzle_fwd := 0.052 if is_robust else (0.044 if species_stage == 0 else 0.012)
-	var cranium_back := 0.110 if ape_like else 0.114
-	var forehead_fwd := 0.078 if ape_like else 0.096
+	var jaw_w := skull_w * (0.94 if is_robust else (0.86 if species_stage == 0 else 0.78))
+	var muzzle_fwd := 0.054 if is_robust else (0.046 if species_stage == 0 else 0.012)
+	var cranium_back := 0.114 if ape_like else 0.118
+	var forehead_fwd := 0.082 if ape_like else 0.100
 
 	# 1. Main Skull + Face Loft (wider, rounder upper braincase - never pinched/pointy!).
 	var skull_rings: Array[Dictionary] = [
-		{"c": Vector3(0.0, base_y - 0.014, head_z + muzzle_fwd * 0.42), "rx": jaw_w * 0.64, "rz_f": 0.068 + muzzle_fwd * 0.50, "rz_b": 0.060},
-		{"c": Vector3(0.0, base_y + skull_h * 0.18, head_z + muzzle_fwd * 0.54), "rx": jaw_w * 0.92, "rz_f": 0.080 + muzzle_fwd * 0.58, "rz_b": 0.080},
-		{"c": Vector3(0.0, base_y + skull_h * 0.38, head_z + muzzle_fwd * 0.38), "rx": skull_w * (1.06 if is_robust else 0.98), "rz_f": 0.086 + muzzle_fwd * 0.44, "rz_b": cranium_back * 0.92},
+		{"c": Vector3(0.0, base_y - 0.016, head_z + muzzle_fwd * 0.42), "rx": jaw_w * 0.66, "rz_f": 0.070 + muzzle_fwd * 0.50, "rz_b": 0.062},
+		{"c": Vector3(0.0, base_y + skull_h * 0.18, head_z + muzzle_fwd * 0.54), "rx": jaw_w * 0.92, "rz_f": 0.082 + muzzle_fwd * 0.58, "rz_b": 0.082},
+		{"c": Vector3(0.0, base_y + skull_h * 0.38, head_z + muzzle_fwd * 0.38), "rx": skull_w * (1.06 if is_robust else 0.99), "rz_f": 0.088 + muzzle_fwd * 0.44, "rz_b": cranium_back * 0.92},
 		{"c": Vector3(0.0, base_y + skull_h * 0.60, head_z + 0.008), "rx": skull_w * 1.00, "rz_f": forehead_fwd + (0.016 if ape_like else 0.004), "rz_b": cranium_back},
-		{"c": Vector3(0.0, base_y + skull_h * 0.80, head_z - 0.008), "rx": skull_w * (0.94 if ape_like else 0.98), "rz_f": forehead_fwd * (0.88 if ape_like else 0.96), "rz_b": cranium_back * 0.96},
-		{"c": Vector3(0.0, base_y + skull_h * 0.95, head_z - 0.018), "rx": skull_w * (0.74 if ape_like else 0.80), "rz_f": forehead_fwd * 0.66, "rz_b": cranium_back * 0.78},
-		{"c": Vector3(0.0, base_y + skull_h * 1.02, head_z - 0.022), "rx": skull_w * 0.36, "rz_f": 0.036, "rz_b": 0.044},
+		{"c": Vector3(0.0, base_y + skull_h * 0.80, head_z - 0.006), "rx": skull_w * (0.96 if ape_like else 0.99), "rz_f": forehead_fwd * (0.90 if ape_like else 0.96), "rz_b": cranium_back * 0.97},
+		{"c": Vector3(0.0, base_y + skull_h * 0.94, head_z - 0.014), "rx": skull_w * (0.80 if ape_like else 0.84), "rz_f": forehead_fwd * 0.72, "rz_b": cranium_back * 0.82},
+		{"c": Vector3(0.0, base_y + skull_h * 1.02, head_z - 0.018), "rx": skull_w * 0.46, "rz_f": 0.044, "rz_b": 0.052},
 	]
-	_add_tube_loft(parent, skull_rings, face_skin, 14, true, true)
+	_add_tube_loft(parent, skull_rings, face_skin, 12, true, true, false, false)
 
 	# 2. Cranial Fur Hood (apes) or Full Rounded Hair Cap (Homo).
 	var scalp_spec := body_surface if ape_like else hair
 	if ape_like:
 		var hood_rings: Array[Dictionary] = [
-			{"c": Vector3(0.0, base_y - 0.034, head_z - 0.034), "rx": skull_w * 0.92, "rz_f": 0.032, "rz_b": cranium_back * 0.84},
-			{"c": Vector3(0.0, base_y + skull_h * 0.26, head_z - 0.024), "rx": skull_w * 1.06, "rz_f": 0.048, "rz_b": cranium_back * 0.98},
-			{"c": Vector3(0.0, base_y + skull_h * 0.56, head_z - 0.016), "rx": skull_w * 1.08, "rz_f": 0.072, "rz_b": cranium_back * 1.08},
-			{"c": Vector3(0.0, base_y + skull_h * 0.80, head_z - 0.014), "rx": skull_w * 1.00, "rz_f": forehead_fwd * 0.90, "rz_b": cranium_back * 1.04},
-			{"c": Vector3(0.0, base_y + skull_h * 0.96, head_z - 0.020), "rx": skull_w * 0.78, "rz_f": forehead_fwd * 0.68, "rz_b": cranium_back * 0.84},
-			{"c": Vector3(0.0, base_y + skull_h * 1.05, head_z - 0.024), "rx": skull_w * 0.38, "rz_f": 0.038, "rz_b": 0.048},
+			{"c": Vector3(0.0, base_y - 0.036, head_z - 0.032), "rx": skull_w * 0.94, "rz_f": 0.032, "rz_b": cranium_back * 0.86},
+			{"c": Vector3(0.0, base_y + skull_h * 0.26, head_z - 0.022), "rx": skull_w * 1.06, "rz_f": 0.048, "rz_b": cranium_back * 0.98},
+			{"c": Vector3(0.0, base_y + skull_h * 0.56, head_z - 0.014), "rx": skull_w * 1.08, "rz_f": 0.072, "rz_b": cranium_back * 1.08},
+			{"c": Vector3(0.0, base_y + skull_h * 0.80, head_z - 0.012), "rx": skull_w * 1.02, "rz_f": forehead_fwd * 0.92, "rz_b": cranium_back * 1.04},
+			{"c": Vector3(0.0, base_y + skull_h * 0.95, head_z - 0.016), "rx": skull_w * 0.84, "rz_f": forehead_fwd * 0.74, "rz_b": cranium_back * 0.86},
+			{"c": Vector3(0.0, base_y + skull_h * 1.05, head_z - 0.020), "rx": skull_w * 0.48, "rz_f": 0.048, "rz_b": 0.056},
 		]
-		_add_tube_loft(parent, hood_rings, scalp_spec, 14, true, true)
+		_add_tube_loft(parent, hood_rings, scalp_spec, 12, true, true, false, false)
 		if is_robust:
 			# Broad, low, smoothly integrated gorilla-like sagittal crest along cranial midline.
 			var crest_rings: Array[Dictionary] = [
-				{"c": Vector3(0.0, base_y + skull_h * 0.76, head_z - 0.024), "rx": 0.046, "rz_f": 0.056, "rz_b": 0.076},
-				{"c": Vector3(0.0, base_y + skull_h * 0.98, head_z - 0.028), "rx": 0.032, "rz_f": 0.046, "rz_b": 0.068},
-				{"c": Vector3(0.0, base_y + skull_h * 1.12, head_z - 0.032), "rx": 0.016, "rz_f": 0.032, "rz_b": 0.048},
+				{"c": Vector3(0.0, base_y + skull_h * 0.78, head_z - 0.022), "rx": 0.048, "rz_f": 0.058, "rz_b": 0.078},
+				{"c": Vector3(0.0, base_y + skull_h * 0.98, head_z - 0.026), "rx": 0.034, "rz_f": 0.048, "rz_b": 0.070},
+				{"c": Vector3(0.0, base_y + skull_h * 1.12, head_z - 0.030), "rx": 0.018, "rz_f": 0.034, "rz_b": 0.050},
 			]
-			_add_tube_loft(parent, crest_rings, scalp_spec, 8, true, true)
+			_add_tube_loft(parent, crest_rings, scalp_spec, 6, true, true, false, false)
 	else:
 		var cap_rings: Array[Dictionary] = [
 			{"c": Vector3(0.0, base_y + skull_h * 0.44, head_z - 0.036), "rx": skull_w * 0.98, "rz_f": 0.028, "rz_b": cranium_back * 0.94},
-			{"c": Vector3(0.0, base_y + skull_h * 0.64, head_z - 0.020), "rx": skull_w * 1.05, "rz_f": 0.068, "rz_b": cranium_back * 1.06},
-			{"c": Vector3(0.0, base_y + skull_h * 0.84, head_z - 0.012), "rx": skull_w * 1.03, "rz_f": forehead_fwd * 0.98, "rz_b": cranium_back * 1.04},
-			{"c": Vector3(0.0, base_y + skull_h * 0.98, head_z - 0.018), "rx": skull_w * 0.84, "rz_f": forehead_fwd * 0.78, "rz_b": cranium_back * 0.84},
-			{"c": Vector3(0.0, base_y + skull_h * 1.08, head_z - 0.022), "rx": skull_w * 0.42, "rz_f": 0.042, "rz_b": 0.048},
+			{"c": Vector3(0.0, base_y + skull_h * 0.64, head_z - 0.020), "rx": skull_w * 1.05, "rz_f": 0.070, "rz_b": cranium_back * 1.06},
+			{"c": Vector3(0.0, base_y + skull_h * 0.84, head_z - 0.010), "rx": skull_w * 1.04, "rz_f": forehead_fwd * 0.99, "rz_b": cranium_back * 1.04},
+			{"c": Vector3(0.0, base_y + skull_h * 0.97, head_z - 0.014), "rx": skull_w * 0.88, "rz_f": forehead_fwd * 0.82, "rz_b": cranium_back * 0.86},
+			{"c": Vector3(0.0, base_y + skull_h * 1.07, head_z - 0.018), "rx": skull_w * 0.50, "rz_f": 0.050, "rz_b": 0.056},
 		]
-		_add_tube_loft(parent, cap_rings, scalp_spec, 14, true, true)
+		_add_tube_loft(parent, cap_rings, scalp_spec, 12, true, true, false, false)
 
 	# 3. Facial Anatomy: Integrated Brow Ridge, Deep-Set Eyes, Cheekbones, Muzzle, Primate Nose, Ears.
 	var brow_y := base_y + skull_h * 0.61
@@ -635,7 +649,7 @@ func _build_hide_wrap(parent: Node3D, hip_y: float, hip_w: float, cloth: Diction
 		{"c": Vector3(0.0, hip_y + 0.04, 0.000), "rx": hip_w * 1.12, "rz_f": 0.120, "rz_b": 0.144, "col": base_c},
 		{"c": Vector3(0.0, hip_y + 0.11, 0.004), "rx": hip_w * 1.02, "rz_f": 0.112, "rz_b": 0.124, "col": edge_c},
 	]
-	_add_tube_loft(parent, wrap_rings, cloth, 14, false, false)
+	_add_tube_loft(parent, wrap_rings, cloth, 12, false, false)
 
 
 func _get_batch(parent: Node3D, material: Material) -> SurfaceTool:
@@ -790,17 +804,17 @@ func _add_sculpted_torso_loft(
 
 func _add_tube_loft(
 	parent: Node3D, rings: Array[Dictionary], spec: Dictionary,
-	sides: int, cap_start: bool, cap_end: bool
+	sides: int, cap_start: bool, cap_end: bool,
+	dome_start := true, dome_end := true
 ) -> void:
-	# Multi-ring organic tube with 2-ring smooth hemispherical joint caps (no hard cylinder creases!).
+	# Multi-ring organic tube with optional 2-ring smooth hemispherical joint caps on visible joints.
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var default_col: Color = spec["color"]
 	var going_up: bool = (rings[rings.size() - 1]["c"].y >= rings[0]["c"].y)
 
-	# Build expanded ring list with smooth dome bevel rings on capped ends.
 	var all_rings: Array[Dictionary] = []
-	if cap_start:
+	if cap_start and dome_start:
 		var r0 := rings[0]
 		var cap_r := minf(r0["rx"], 0.5 * (r0["rz_f"] + r0["rz_b"])) * 0.72
 		var dir_y := -1.0 if going_up else 1.0
@@ -811,7 +825,7 @@ func _add_tube_loft(
 		})
 	for r in rings:
 		all_rings.append(r)
-	if cap_end:
+	if cap_end and dome_end:
 		var rn := rings[rings.size() - 1]
 		var cap_r := minf(rn["rx"], 0.5 * (rn["rz_f"] + rn["rz_b"])) * 0.72
 		var dir_y := 1.0 if going_up else -1.0
@@ -865,7 +879,7 @@ func _add_tube_loft(
 
 	if cap_start:
 		var r0 := rings[0]
-		var cap_r := minf(r0["rx"], 0.5 * (r0["rz_f"] + r0["rz_b"])) * 0.72
+		var cap_r := minf(r0["rx"], 0.5 * (r0["rz_f"] + r0["rz_b"])) * (0.72 if dome_start else 0.36)
 		var dir_y := -1.0 if going_up else 1.0
 		var pole: Vector3 = r0["c"] + Vector3(0.0, dir_y * cap_r, 0.0)
 		var c0 := ring_cols[0]
@@ -882,7 +896,7 @@ func _add_tube_loft(
 	if cap_end:
 		var last := all_rings.size() - 1
 		var rn := rings[rings.size() - 1]
-		var cap_r := minf(rn["rx"], 0.5 * (rn["rz_f"] + rn["rz_b"])) * 0.72
+		var cap_r := minf(rn["rx"], 0.5 * (rn["rz_f"] + rn["rz_b"])) * (0.72 if dome_end else 0.36)
 		var dir_y := 1.0 if going_up else -1.0
 		var pole: Vector3 = rn["c"] + Vector3(0.0, dir_y * cap_r, 0.0)
 		var cn := ring_cols[last]
@@ -967,7 +981,7 @@ func _add_segment(parent: Node3D, start: Vector3, finish: Vector3, radius_start:
 	cylinder.bottom_radius = radius_start
 	cylinder.top_radius = radius_finish
 	cylinder.height = direction.length()
-	cylinder.radial_segments = 6 if maxf(radius_start, radius_finish) < 0.025 else 8
+	cylinder.radial_segments = 5 if maxf(radius_start, radius_finish) < 0.015 else 6
 	cylinder.rings = 1
 	var xform := Transform3D(Basis(Quaternion(Vector3.UP, direction.normalized())), (start + finish) * 0.5)
 	_append_colored_mesh(parent, cylinder, xform, spec)
@@ -978,8 +992,15 @@ func _add_ellipsoid(parent: Node3D, _label: String, center: Vector3, radii: Vect
 	sphere.radius = 1.0
 	sphere.height = 2.0
 	var max_r := maxf(radii.x, maxf(radii.y, radii.z))
-	sphere.radial_segments = 8 if max_r < 0.05 else 10
-	sphere.rings = 5 if max_r < 0.05 else 6
+	if max_r < 0.028:
+		sphere.radial_segments = 6
+		sphere.rings = 3
+	elif max_r < 0.055:
+		sphere.radial_segments = 7
+		sphere.rings = 4
+	else:
+		sphere.radial_segments = 8
+		sphere.rings = 4
 	var xform := Transform3D(Basis.from_scale(radii), center)
 	_append_colored_mesh(parent, sphere, xform, spec)
 

@@ -36,11 +36,11 @@ void fragment() {
 	if (model_opacity < 1.0 && hash31(vec3(floor(FRAGCOORD.xy), 0.0)) >= model_opacity) {
 		discard;
 	}
-	// Anisotropic noise stretched vertically along coat grain so fur flows naturally without swimming.
-	float tufts = value_noise(vec3(local_position.x * 26.0, local_position.y * 10.0, local_position.z * 26.0));
-	float strands = value_noise(vec3(local_position.x * 78.0, local_position.y * 22.0, local_position.z * 78.0));
+	// Single anisotropic 3D value noise for coat tufts + cheap local grain hash.
+	float tufts = value_noise(vec3(local_position.x * 32.0, local_position.y * 12.0, local_position.z * 32.0));
+	float strands = hash31(floor(vec3(local_position.x * 88.0, local_position.y * 26.0, local_position.z * 88.0)));
 	float rim = pow(1.0 - max(dot(normalize(NORMAL), normalize(VIEW)), 0.0), 2.6);
-	vec3 coat = fur_tone * COLOR.rgb * (0.72 + tufts * 0.22 + strands * 0.14);
+	vec3 coat = fur_tone * COLOR.rgb * (0.73 + tufts * 0.22 + strands * 0.09);
 	ALBEDO = coat + fur_tone * 0.22 * rim;
 	ROUGHNESS = 0.98;
 	SPECULAR = 0.06;

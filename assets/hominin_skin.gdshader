@@ -37,8 +37,8 @@ void fragment() {
 		discard;
 	}
 	float mottling = value_noise(local_position * 20.0);
-	float pores = value_noise(local_position * 75.0);
-	ALBEDO = skin_tone * COLOR.rgb * (0.90 + mottling * 0.14 + (pores - 0.5) * 0.03);
+	float pores = hash31(floor(local_position * 95.0));
+	ALBEDO = skin_tone * COLOR.rgb * (0.90 + mottling * 0.14 + (pores - 0.5) * 0.025);
 	ROUGHNESS = 0.84;
 	SPECULAR = 0.20;
 }
