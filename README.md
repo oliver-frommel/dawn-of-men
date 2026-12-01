@@ -8,9 +8,17 @@ Everything in here is procedural (terrain, 3D figures, wildlife), so there are n
 
 ## Running it
 
-Open the project in Godot 4.7 (`GL Compatibility` renderer) or run `./run.command` on macOS.
+Open the project in Godot 4.7 (`GL Compatibility` renderer) or run `./run` (set `GODOT_BIN` if your Godot 4 binary isn't on `PATH`).
 
-For the browser version, export the `Web` preset to `build/web/index.html` and run `./run-web.command` (it starts a small local Python server with the COOP/COEP headers Godot needs).
+You can also use the `Makefile`:
+
+- `make run` — run the game natively via `./run`
+- `make test` — run the headless navigation and gameplay regression tests
+- `make web-templates` — download and install the Godot Web export templates matching your installed Godot version
+- `make web` / `make web-debug` — export the `Web` preset to `build/web/index.html`
+- `make serve-web` — build the Web export if needed and serve `build/web` locally via `./run-web.command` (with the COOP/COEP headers Godot needs)
+- `make clean` — remove `build/`
+- `make help` — list all targets
 
 ## AI Policy
 
